@@ -307,7 +307,7 @@ module Tag_page = struct
             </main>)
 end
 
-let[@react.component] make () =
+let[@react.component] make ~before:_ () =
   let tag_views = tag_summaries () |> List.map tag_data_of_summary in
   let notes =
     tag_summaries ()

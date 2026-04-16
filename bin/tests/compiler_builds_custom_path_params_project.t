@@ -4,7 +4,7 @@
   $ touch _utopia/dune
   $ cat > app/users/[id]/page.ml <<'EOF'
   > let before _request = ()
-  > let[@react.component] make () =
+  > let[@react.component] make ~before:_ () =
   >   let route =
   >     Routes.Users.Param_id.make
   >       ~params:{ Routes.Users.Param_id.Route_params.id = 42 }

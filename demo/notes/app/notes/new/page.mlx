@@ -464,7 +464,7 @@ module New_note_editor = struct
     </form>
 end
 
-let[@react.component] make () =
+let[@react.component] make ~before:_ () =
   let tag_choices =
     tag_summaries ()
     |> List.map (fun summary ->

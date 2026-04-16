@@ -3,9 +3,8 @@
   $ printf "(data_only_dirs _utopia)\n(include _utopia/dune)\n" > dune
   $ touch _utopia/dune
   $ cat > app/home/page.ml <<'EOF'
-  > let before request = request
-  > let makeProps () = ()
-  > let make () = React.string "non-static"
+  > let before _request = ()
+  > let[@react.component] make ~before:_ () = React.string "non-static"
   > EOF
   $ utopia.compiler > /dev/null
   $ grep -A 12 -F 'source_file = "app/home/page.ml"' _utopia/Routes.ml | grep -qF 'static = false;'

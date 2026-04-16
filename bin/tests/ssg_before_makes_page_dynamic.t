@@ -8,7 +8,7 @@
   $ cat > app/dynamic/page.ml <<'EOF'
   > let before request = request
   > let makeProps () = ()
-  > let make () = React.string "dynamic via before"
+  > let make ~before:_ () = React.string "dynamic via before"
   > EOF
   $ utopia.compiler > /dev/null
   $ grep -A 12 -F 'source_file = "app/page.ml"' _utopia/Routes.ml | grep -qF 'static = true;'

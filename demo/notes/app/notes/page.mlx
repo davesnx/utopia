@@ -6,7 +6,7 @@ let metadata _params =
   Utopia.Metadata.make ~title:"All Notes"
     ~description:"Browse every note across all tags." ()
 
-let[@react.component] make () =
+let[@react.component] make ~before:_ () =
   let scroll_container_class =
     "min-h-screen overflow-y-auto [scrollbar-width:thin] \
      [scrollbar-color:rgb(140_118_79_/_35%)_transparent] \

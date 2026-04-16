@@ -139,11 +139,51 @@ Notes demo pages had `let before _request = ()` added (they do DB queries):
 
 ---
 
-## Follow-up (before hook runtime)
+## Before Hook Runtime (implemented)
 
-Detection is implemented. Remaining work:
+The `before` hook is now wired end-to-end at the compiler level:
 
-1. Define page-level `before` signature and typed return shape.
-2. Wire request values (cookies, headers, search params) through page metadata/render context.
-3. Pass `before` return value to `make` as props.
-4. Add tests for hook execution order and error handling.
+### Signature
+
+```ocaml
+let before (request : Dream.request) = (* any return type *)
+```
+
+The return type is page-defined. The compiler passes the return value as `~beforeData` prop to `make`:
+
+```ocaml
+let[@react.component] make ~before () =
+  let { user; posts } = before in
+  ...
+```
+
+### Compiler wiring
+
+For dynamic pages (pages with `let before`), the compiler generates:
+
+```ocaml
+fun () ->
+  let before_data = Page.before (Utopia_request_context.get_request ()) in
+  Utopia_rsc.wrap_raw_inner_html_element
+    (Page.make (Page.makeProps ~before:before_data ()))
+```
+
+For static pages (no `before`), the render closure remains:
+
+```ocaml
+fun () ->
+  Utopia_rsc.wrap_raw_inner_html_element
+    (Page.make (Page.makeProps ()))
+```
+
+No server changes were needed -- the `before` call is baked into the render closure at compile time. Request context is already available via `Utopia_request_context.get_request()` inside `with_render_context`.
+
+### Prop name: `before`
+
+The prop is named `~before`, matching the hook function. Note: in Reason (`.re`) files, having both `let before` and `~before` prop causes `dune describe pp` failures (upstream Reason PPX bug). Actual compilation works fine.
+
+### Remaining work
+
+- Error handling: what happens when `before` throws? Currently propagates as an unhandled exception.
+- Redirect support: `before` could return a redirect instruction (e.g., `Redirect "/login"`). Not yet designed.
+- Async `before`: currently synchronous. Async data loading should use server component patterns inside `make`.

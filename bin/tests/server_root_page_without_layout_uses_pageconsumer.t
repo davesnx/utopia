@@ -5,7 +5,7 @@ $ touch _utopia/dune
 $ cat > app/page.re <<'EOF'
 > let before = _request => ();
 > [@react.component]
-> let make = () => <div> {React.string("home")} </div>;
+> let make = (~before as _) => <div> {React.string("home")} </div>;
 > EOF
 $ cat > app/about/page.re <<'EOF'
 > [@react.component]

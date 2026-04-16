@@ -29,7 +29,7 @@
   > EOF
   $ cat > app/blog/[slug]/page.mlx <<'EOF'
   > let before _request = ()
-  > let[@react.component] make () = <div> (React.string "slug") </div>
+  > let[@react.component] make ~before:_ () = <div> (React.string "slug") </div>
   > EOF
   $ utopia.compiler > /dev/null
   $ grep -qF '(subdir app' _utopia/dune

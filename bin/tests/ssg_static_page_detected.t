@@ -9,7 +9,7 @@
   $ cat > app/dynamic/page.re <<'EOF'
   > let before = request => request
   > [@react.component]
-  > let make = () => <div> {React.string("dynamic")} </div>;
+  > let make = (~before as _) => <div> {React.string("dynamic")} </div>;
   > EOF
   $ utopia.compiler > /dev/null
   $ grep -A 12 -F 'source_file = "app/home/page.re"' _utopia/Routes.ml | grep -qF 'module_name = "Pages__Home__Page"'

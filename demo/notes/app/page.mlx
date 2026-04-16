@@ -7,7 +7,7 @@ let metadata _params =
     ~description:"A stripped-back Utopia Notes demo with SQLite-backed content."
     ()
 
-let[@react.component] make () =
+let[@react.component] make ~before:_ () =
   let summaries = tag_summaries () in
   <main className="flex min-h-screen items-center px-6 py-12 sm:px-8">
     <section

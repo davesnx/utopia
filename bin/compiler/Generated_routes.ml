@@ -261,23 +261,36 @@ let page_render_expr (entry : Routes.route_entry) =
       let module_name =
         Names.compiled_page_module_name_of_source entry.source_file
       in
-      Some
-        (tuple
-           [
-             string entry.source_file;
-             fun0
-               (call "Utopia_server.wrap_raw_inner_html_element"
-                  [
-                    ( Nolabel,
-                      call (module_name ^ ".make")
-                        [
-                          ( Nolabel,
-                            call
-                              (module_name ^ ".makeProps")
-                              [ (Nolabel, unit) ] );
-                        ] );
-                  ]);
-           ])
+      let make_call =
+        if entry.static then
+          call (module_name ^ ".make")
+            [ (Nolabel, call (module_name ^ ".makeProps") [ (Nolabel, unit) ]) ]
+        else
+          call (module_name ^ ".make")
+            [
+              ( Nolabel,
+                call
+                  (module_name ^ ".makeProps")
+                  [ (Labelled "before", evar "before_data"); (Nolabel, unit) ]
+              );
+            ]
+      in
+      let wrapped =
+        call "Utopia_rsc.wrap_raw_inner_html_element" [ (Nolabel, make_call) ]
+      in
+      let body =
+        if entry.static then wrapped
+        else
+          let_in (pvar "before_data")
+            (call (module_name ^ ".before")
+               [
+                 ( Nolabel,
+                   call "Utopia_request_context.get_request" [ (Nolabel, unit) ]
+                 );
+               ])
+            wrapped
+      in
+      Some (tuple [ string entry.source_file; fun0 body ])
 
 let page_metadata_expr (entry : Routes.route_entry) =
   if not entry.has_metadata then None
@@ -306,7 +319,7 @@ let layout_info_expr source_file =
           ("Utopia_route_builder.path", string path);
           ( "render",
             fun1 "children"
-              (call "Utopia_server.wrap_raw_inner_html_element"
+              (call "Utopia_rsc.wrap_raw_inner_html_element"
                  [
                    ( Nolabel,
                      call (module_name ^ ".make")
@@ -366,7 +379,7 @@ let not_found_page_item ~not_found_file ~not_found_layouts =
       let module_name = Names.compiled_page_module_name_of_source source_file in
       let render =
         fun0
-          (call "Utopia_server.wrap_raw_inner_html_element"
+          (call "Utopia_rsc.wrap_raw_inner_html_element"
              [
                ( Nolabel,
                  call (module_name ^ ".make")

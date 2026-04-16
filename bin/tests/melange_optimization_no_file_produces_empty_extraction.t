@@ -5,7 +5,7 @@ Files without client components produce empty extraction output:
   > [@react.server.function]
   > let action = (): Js.Promise.t(string) => Js.Promise.resolve("ok");
   > [@react.component]
-  > let make = () => <div> {React.string("page")} </div>;
+  > let make = (~before as _) => <div> {React.string("page")} </div>;
   > EOF
   $ utopia.compiler --extract-client input.re > output.re
 
