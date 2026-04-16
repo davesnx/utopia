@@ -19,7 +19,7 @@
  (name utopia)
  (public_name utopia)
  (wrapped false)
- (flags :standard -w -26-27-32-39)
+ (flags :standard -w -26-27-32-39-69)
   (modules
    FunctionReferences
    Utopia

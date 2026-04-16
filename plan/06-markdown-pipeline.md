@@ -1,5 +1,7 @@
 # Markdown pipeline
 
+**Status**: Complete -- all goals implemented: YAML frontmatter via `Yaml` dependency, table/footnote rendering, zero crash paths (`assert false` replaced with `warn` + `React.null`), compiler-embedded markdown payloads, unified React rendering, `Utopia.Markdown.frontmatter ~path` API, and full cram test coverage.
+
 Add full-YAML frontmatter metadata support, remove markdown renderer crashes, unify rendering paths, and integrate markdown into the RSC pipeline.
 
 ---

@@ -1,6 +1,6 @@
 # Add module interfaces
 
-**Status**: Partial -- added `.mli` for 14 modules: Utopia_route_match, Utopia_request_context, Utopia_dev_events, Utopia_types, Utopia_assets, Utopia_rsc, Utopia_html, Utopia_ssg, Utopia_route, Utopia_route_builder, Utopia_markdown_api (library), Names, Analysis, Routes, Diagnostics (compiler), and `.rei` for FunctionReferences. Remaining: Utopia_server.
+**Status**: Complete -- added `.mli` for 15 modules: Utopia_route_match, Utopia_request_context, Utopia_dev_events, Utopia_types, Utopia_assets, Utopia_rsc, Utopia_html, Utopia_ssg, Utopia_route, Utopia_route_builder, Utopia_markdown_api, Utopia_server (library), Names, Analysis, Routes, Diagnostics (compiler), and `.rei` for FunctionReferences. All library and key compiler modules have interfaces.
 **Priority**: Medium
 **Dependencies**: 19-split-utopia-server
 
