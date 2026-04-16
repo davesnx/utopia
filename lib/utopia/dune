@@ -23,19 +23,23 @@
   (modules
    FunctionReferences
    Utopia
+   Utopia_assets
    Utopia_call_server
-  Utopia_dev_events
-  Utopia_markdown_api
-  Utopia_request_context
-  Utopia_route
-  Utopia_route_match
-  Utopia_router
-  Utopia_router_link
-  Utopia_router_route
-  Utopia_route_builder
-  Utopia_runtime
-  Utopia_server
-  Utopia_types)
+   Utopia_dev_events
+   Utopia_html
+   Utopia_markdown_api
+   Utopia_request_context
+   Utopia_route
+   Utopia_route_match
+   Utopia_router
+   Utopia_router_link
+   Utopia_router_route
+   Utopia_route_builder
+    Utopia_rsc
+    Utopia_runtime
+    Utopia_server
+    Utopia_ssg
+   Utopia_types)
  (libraries
   cmarkit
   unix

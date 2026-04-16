@@ -243,6 +243,18 @@ This single-file `_utopia/dune` path exists to give Merlin/ocamllsp real Dune ow
 
 Generated code now depends directly on the shared public `utopia` library for reusable runtime modules (`Utopia`, `Utopia_call_server`, `Utopia_route`, `Utopia_router`, `Utopia_router_link`, `Utopia_router_route`, `Utopia_route_builder`, `Utopia_server`, `Utopia_types`, and `FunctionReferences`). Project-specific route code is emitted as three generated modules inside `_utopia/`: public `Routes` (compatibility shim that preserves the historical API), `Routes_client` (client-safe route API), and native-only `Routes_server` (raw server registries and not-found wiring). The checked-in runtime `server_main.ml` stays generic and boots `Routes_server`.
 
+### `Utopia_assets`
+Static asset resolution, serving, and bootstrap/stylesheet path discovery. Provides file reading, path traversal protection, asset root resolution (supporting both source and generated build directories), content-type detection, and Dream asset serving. Also manages bootstrap module paths, stylesheet paths, and SSG static output helpers. Extracted from `Utopia_server`.
+
+### `Utopia_rsc`
+React Server Component model normalization. Rewrites React element trees for HTML rendering (stripping client component wrappers via `html_renderable_element`) or RSC model serialization (normalizing client component props for router-aware components via `normalize_model_element`). Also provides `wrap_raw_inner_html_element` used by generated route code. Extracted from `Utopia_server`.
+
+### `Utopia_html`
+HTML page construction and SEO metadata rendering. Builds full HTML page elements with head (charset, viewport, title, metadata, stylesheets) and body. Renders all SEO-related meta tags: description, keywords, authors, canonical, robots, Open Graph, Twitter Cards, icons, and site verification. Extracted from `Utopia_server`.
+
+### `Utopia_ssg`
+Static site generation pipeline: task collection from static pages, parallel rendering via forked workers, and asset copying. Decoupled from the server's rendering pipeline via a `render_fn` callback -- the server provides a closure that produces a `React.element` for each SSG task, and `Utopia_ssg` handles RSC normalization, HTML streaming via `ReactServerDOM`, parallelization, and file output. Extracted from `Utopia_server`.
+
 ### `Utopia_request_context`
 Server-side request context for server components and server functions. Provides ambient Lwt-key-based access to the current Dream request so server components can read headers/cookies during render and server functions can set response cookies. Extracted from `Utopia_server`.
 
@@ -343,10 +355,16 @@ Available alongside RSC via `server-reason-react.reactDom` APIs. Pages are rende
 Derived from page exports, not declared explicitly. A page without `let before` is static (build-time rendering). A page with `let before` is dynamic (request-time rendering). Markdown pages are always static. See `plan/09-rendering-modes-and-before-hook.md`.
 
 ### Before Hook
-A page-level export that opts a page into dynamic (request-time) rendering. Detection of `let before` in `Analysis.ml` (`before_export_origin`) determines whether a page is static or dynamic. Runtime wiring (passing request context to the hook and threading its return value to `make`) is a follow-up. Any page that does request-time work (database queries, user-specific data, etc.) should export `let before`.
+A page-level export that opts a page into dynamic (request-time) rendering. Detection of `let before` in `Analysis.ml` (`before_export_origin`) determines whether a page is static or dynamic. The compiler wires the hook end-to-end: for dynamic pages, the generated render closure calls `Page.before (Utopia_request_context.get_request ())` and passes the return value as the `~beforeData` prop to `Page.make`. Static pages (no `before`) use `makeProps ()` with no data prop.
 
 ```ocaml
-let before _request = ()
+(* Dynamic page with before hook *)
+let before request =
+  let user = Db.get_user (get_session request) in
+  { user }
+
+let[@react.component] make ~before () =
+  <div>(React.string before.user.name)</div>
 ```
 
 ### SSG (Static Site Generation)

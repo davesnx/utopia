@@ -1,0 +1,151 @@
+(** HTML page construction and SEO metadata rendering. *)
+
+open Utopia_types
+
+let server_dev_mode = ref false
+
+let meta_tag name content = <meta name content />
+let property_tag property content = <meta property content />
+
+let render_description_meta = function
+  | Some desc -> [ meta_tag "description" desc ]
+  | None -> []
+
+let render_keywords_meta = function
+  | [] -> []
+  | keywords -> [ meta_tag "keywords" (String.concat ", " keywords) ]
+
+let render_authors_meta authors =
+  authors |> List.map (fun author -> meta_tag "author" author)
+
+let render_canonical_link = function
+  | Some url -> [ <link rel="canonical" href=url /> ]
+  | None -> []
+
+let render_robots_meta = function
+  | None -> []
+  | Some (robots : robots) ->
+      let directives =
+        (match robots.index with
+          | Some true -> [ "index" ]
+          | Some false -> [ "noindex" ]
+          | None -> [])
+        @ (match robots.follow with
+          | Some true -> [ "follow" ]
+          | Some false -> [ "nofollow" ]
+          | None -> [])
+        @ match robots.no_archive with Some true -> [ "noarchive" ] | _ -> []
+      in
+      if directives = [] then []
+      else [ meta_tag "robots" (String.concat ", " directives) ]
+
+let render_og_meta = function
+  | None -> []
+  | Some (og : open_graph) ->
+      let opt prop = function
+        | Some value -> [ property_tag prop value ]
+        | None -> []
+      in
+      opt "og:title" og.title
+      @ opt "og:description" og.description
+      @ opt "og:url" og.url
+      @ opt "og:site_name" og.site_name
+      @ opt "og:locale" og.locale @ opt "og:type" og.og_type
+      @ List.concat_map
+          (fun (img : og_image) ->
+            [ property_tag "og:image" img.url ]
+            @ (match img.alt with
+              | Some alt -> [ property_tag "og:image:alt" alt ]
+              | None -> [])
+            @ (match img.width with
+              | Some w -> [ property_tag "og:image:width" (string_of_int w) ]
+              | None -> [])
+            @
+            match img.height with
+            | Some h -> [ property_tag "og:image:height" (string_of_int h) ]
+            | None -> [])
+          og.images
+
+let render_twitter_meta = function
+  | None -> []
+  | Some (tw : twitter) ->
+      let opt name = function
+        | Some value -> [ meta_tag name value ]
+        | None -> []
+      in
+      opt "twitter:card" tw.card
+      @ opt "twitter:title" tw.title
+      @ opt "twitter:description" tw.description
+      @ opt "twitter:site" tw.site
+      @ opt "twitter:creator" tw.creator
+      @ List.map (fun url -> meta_tag "twitter:image" url) tw.images
+
+let render_icons_links icons =
+  icons
+  |> List.map (fun (ic : icon) ->
+      let rel = ic.rel |> Option.value ~default:"icon" in
+      let props =
+        [
+          React.JSX.string "rel" "rel" rel;
+          React.JSX.string "href" "href" ic.href;
+        ]
+        @ (match ic.sizes with
+          | Some s -> [ React.JSX.string "sizes" "sizes" s ]
+          | None -> [])
+        @
+        match ic.mime_type with
+        | Some t -> [ React.JSX.string "type" "type_" t ]
+        | None -> []
+      in
+      React.createElement "link" props [])
+
+let render_verification_meta verification =
+  verification
+  |> List.map (fun (provider, content) ->
+      let name =
+        match provider with
+        | "google" -> "google-site-verification"
+        | "yandex" -> "yandex-verification"
+        | "yahoo" -> "y_key"
+        | custom -> custom
+      in
+      meta_tag name content)
+
+let html_page ~title ~(meta : metadata) ~body =
+  let stylesheet_links =
+    Utopia_assets.available_stylesheet_paths ()
+    |> List.map (fun path -> <link rel="stylesheet" href=path />)
+  in
+  let dev_mode_script =
+    if !server_dev_mode then
+      [
+        <script
+          dangerouslySetInnerHTML=object
+                                    method __html =
+                                      {|window.__UTOPIA_DEV_MODE__=true|}
+                                  end
+        />;
+      ]
+    else []
+  in
+  let head =
+    React.createElement "head" []
+      ([
+         <meta charSet="utf-8" />;
+         <meta name="viewport" content="width=device-width, initial-scale=1" />;
+         <title>(React.string title)</title>;
+       ]
+      @ dev_mode_script
+      @ render_description_meta meta.description
+      @ render_keywords_meta meta.keywords
+      @ render_authors_meta meta.authors
+      @ render_canonical_link meta.canonical
+      @ render_robots_meta meta.robots
+      @ render_og_meta meta.open_graph
+      @ render_twitter_meta meta.twitter
+      @ render_icons_links meta.icons
+      @ render_verification_meta meta.verification
+      @ stylesheet_links)
+  in
+  let body_el = <body>body</body> in
+  <html>head body_el</html>

@@ -1,0 +1,149 @@
+(** React Server Component model normalization.
+
+    These functions rewrite React element trees to prepare them for HTML
+    rendering (stripping client component wrappers) or RSC model serialization
+    (normalizing client component props for the router). *)
+
+let rec html_renderable_element (element : React.element) : React.element =
+  match element with
+  | React.Client_component { client; _ } -> html_renderable_element client
+  | React.Fragment children -> React.Fragment (html_renderable_element children)
+  | React.List children ->
+      React.List (List.map html_renderable_element children)
+  | React.Array children ->
+      React.Array (Array.map html_renderable_element children)
+  | React.Provider ({ children; _ } as provider) ->
+      React.Provider
+        { provider with children = html_renderable_element children }
+  | React.Consumer children -> React.Consumer (html_renderable_element children)
+  | React.Upper_case_component (name, render) ->
+      React.Upper_case_component
+        (name, fun () -> html_renderable_element (render ()))
+  | React.Async_component (name, render) ->
+      React.Async_component
+        (name, fun () -> Lwt.map html_renderable_element (render ()))
+  | React.Suspense { key; children; fallback } ->
+      React.Suspense
+        {
+          key;
+          children = html_renderable_element children;
+          fallback = html_renderable_element fallback;
+        }
+  | React.Lower_case_element { key; tag; attributes; children } ->
+      React.Lower_case_element
+        {
+          key;
+          tag;
+          attributes;
+          children = List.map html_renderable_element children;
+        }
+  | (React.Empty | React.Text _ | React.Static _) as value -> value
+
+let should_normalize_client_props import_module =
+  match Filename.basename import_module with
+  | basename
+    when String.starts_with ~prefix:"Utopia_router.re" basename
+         || String.starts_with ~prefix:"Utopia_router_route.re" basename ->
+      true
+  | _ -> false
+
+let rec normalize_model_value (model : React.model_value) : React.model_value =
+  match model with
+  | React.Model.Function _ | React.Model.Json _ | React.Model.Error _
+  | React.Model.Promise _ ->
+      model
+  | React.Model.List values ->
+      React.Model.List (List.map normalize_model_value values)
+  | React.Model.Assoc entries ->
+      React.Model.Assoc
+        (List.map
+           (fun (name, value) -> (name, normalize_model_value value))
+           entries)
+  | React.Model.Element element ->
+      React.Model.Element (normalize_model_element element)
+
+and normalize_model_element (element : React.element) : React.element =
+  match element with
+  | React.Empty | React.Text _ | React.Static _ -> element
+  | React.Fragment children -> React.Fragment (normalize_model_element children)
+  | React.List children ->
+      React.List (List.map normalize_model_element children)
+  | React.Array children ->
+      React.Array (Array.map normalize_model_element children)
+  | React.Provider ({ children; _ } as provider) ->
+      React.Provider
+        { provider with children = normalize_model_element children }
+  | React.Consumer children -> React.Consumer (normalize_model_element children)
+  | React.Upper_case_component (name, render) ->
+      React.Upper_case_component
+        (name, fun () -> normalize_model_element (render ()))
+  | React.Async_component (name, render) ->
+      React.Async_component
+        (name, fun () -> Lwt.map normalize_model_element (render ()))
+  (* render_html only serializes client props; rewriting the fallback HTML tree here
+     injects wrappers into SSR markup and breaks hydration. *)
+  | React.Client_component ({ import_module; _ } as component) ->
+      React.Client_component
+        {
+          component with
+          props =
+            (if should_normalize_client_props import_module then
+               List.map
+                 (fun (name, value) -> (name, normalize_model_value value))
+                 component.props
+             else component.props);
+        }
+  | React.Suspense { key; children; fallback } ->
+      React.Suspense
+        {
+          key;
+          children = normalize_model_element children;
+          fallback = normalize_model_element fallback;
+        }
+  | React.Lower_case_element { key; tag; attributes; children } ->
+      React.Lower_case_element
+        {
+          key;
+          tag;
+          attributes;
+          children = List.map normalize_model_element children;
+        }
+
+and wrap_raw_inner_html_element (node : React.element) : React.element =
+  match node with
+  | React.Empty | React.Text _ | React.Static _ -> node
+  | React.Fragment children ->
+      React.Fragment (wrap_raw_inner_html_element children)
+  | React.List children ->
+      React.List (List.map wrap_raw_inner_html_element children)
+  | React.Array children ->
+      React.Array (Array.map wrap_raw_inner_html_element children)
+  | React.Provider ({ children; _ } as provider) ->
+      React.Provider
+        { provider with children = wrap_raw_inner_html_element children }
+  | React.Consumer children ->
+      React.Consumer (wrap_raw_inner_html_element children)
+  | React.Upper_case_component (name, render) ->
+      React.Upper_case_component
+        (name, fun () -> wrap_raw_inner_html_element (render ()))
+  | React.Async_component (name, render) ->
+      React.Async_component
+        (name, fun () -> Lwt.map wrap_raw_inner_html_element (render ()))
+  (* Keep the public wrapper for generated projects, but current SRR versions
+     already model dangerouslySetInnerHTML as a prop instead of an element. *)
+  | React.Client_component _ as component -> component
+  | React.Suspense { key; children; fallback } ->
+      React.Suspense
+        {
+          key;
+          children = wrap_raw_inner_html_element children;
+          fallback = wrap_raw_inner_html_element fallback;
+        }
+  | React.Lower_case_element { key; tag; attributes; children } ->
+      React.Lower_case_element
+        {
+          key;
+          tag;
+          attributes;
+          children = List.map wrap_raw_inner_html_element children;
+        }

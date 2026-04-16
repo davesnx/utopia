@@ -10,10 +10,6 @@ let matched_api_params_field : (string * param_value) list Dream.field =
 (* Request context extracted to Utopia_request_context *)
 module Request_context = Utopia_request_context
 
-let with_render_context = Utopia_request_context.with_render_context
-let with_action_context = Utopia_request_context.with_action_context
-let serialize_pending_cookies = Utopia_request_context.serialize_pending_cookies
-
 type generated_route = {
   route : string;
   matcher : string;
@@ -346,9 +342,6 @@ type markdown_registry_entry = {
 
 let markdown_registry : markdown_registry_entry list ref = ref []
 
-let read_file file =
-  In_channel.with_open_bin file (fun channel -> In_channel.input_all channel)
-
 type cache_entry = { mtime : float; element : React.element }
 
 let page_cache : (string, cache_entry) Hashtbl.t = Hashtbl.create 64
@@ -356,15 +349,11 @@ let page_cache : (string, cache_entry) Hashtbl.t = Hashtbl.create 64
 let file_mtime file =
   try Some (Unix.stat file).Unix.st_mtime with Unix.Unix_error _ -> None
 
-(* Route matching primitives extracted to Utopia_route_match *)
-let parse_matcher = Utopia_route_match.parse_matcher
-let specificity_of_segment = Utopia_route_match.specificity_of_segment
-
 let compare_route_specificity (left : route_entry) (right : route_entry) =
   Utopia_route_match.compare_specificity left.segments right.segments
 
 let route_entry_of_generated_route (generated_route : generated_route) =
-  match parse_matcher generated_route.matcher with
+  match Utopia_route_match.parse_matcher generated_route.matcher with
   | Error message ->
       Error
         (Printf.sprintf "Invalid generated route '%s': %s" generated_route.route
@@ -419,7 +408,7 @@ let compare_api_route_specificity (left : api_route_entry)
   Utopia_route_match.compare_specificity left.segments right.segments
 
 let api_route_entry_of_generated_route (generated_route : generated_api_route) =
-  match parse_matcher generated_route.matcher with
+  match Utopia_route_match.parse_matcher generated_route.matcher with
   | Error message ->
       Error
         (Printf.sprintf "Invalid generated API route '%s': %s"
@@ -447,445 +436,6 @@ let runtime_api_routes_of_generated_routes
        (Ok [])
   |> Result.map (fun routes ->
       List.rev routes |> List.sort compare_api_route_specificity)
-
-let starts_with text prefix =
-  let text_len = String.length text in
-  let prefix_len = String.length prefix in
-  text_len >= prefix_len && String.sub text 0 prefix_len = prefix
-
-let contains_path_traversal path =
-  path |> String.split_on_char '/'
-  |> List.exists (fun segment -> segment = "..")
-
-let normalize_asset_path path =
-  if String.length path > 0 && path.[0] = '/' then
-    String.sub path 1 (String.length path - 1)
-  else path
-
-let generated_asset_root () =
-  let executable_path =
-    if Filename.is_relative Sys.executable_name then
-      Filename.concat (Sys.getcwd ()) Sys.executable_name
-    else Sys.executable_name
-  in
-  try
-    let root = executable_path |> Unix.realpath |> Filename.dirname in
-    if Filename.basename root = "_utopia" then Some root else None
-  with Unix.Unix_error _ -> None
-
-let source_asset_root_from_generated_root root =
-  let marker = Filename.concat "_build" "default" ^ "/" in
-  let marker_len = String.length marker in
-  let root_len = String.length root in
-  let rec find index =
-    if index + marker_len > root_len then None
-    else if String.sub root index marker_len = marker then Some index
-    else find (index + 1)
-  in
-  match find 0 with
-  | None -> None
-  | Some index ->
-      let prefix = String.sub root 0 index in
-      let suffix =
-        String.sub root (index + marker_len) (root_len - index - marker_len)
-      in
-      let candidate = Filename.concat prefix suffix in
-      if Sys.file_exists candidate && Sys.is_directory candidate then
-        Some candidate
-      else None
-
-let asset_roots () =
-  match generated_asset_root () with
-  | None -> [ "."; "_utopia"; "_build/default/_utopia" ]
-  | Some root ->
-      let generated_roots =
-        match source_asset_root_from_generated_root root with
-        | Some source_root ->
-            [
-              Filename.dirname source_root;
-              Filename.dirname root;
-              source_root;
-              root;
-            ]
-        | None -> [ Filename.dirname root; root ]
-      in
-      generated_roots @ [ "."; "_utopia"; "_build/default/_utopia" ]
-
-let first_existing_asset relative_path =
-  let relative_path = normalize_asset_path relative_path in
-  asset_roots ()
-  |> List.find_map (fun root ->
-      let candidate = Filename.concat root relative_path in
-      if Sys.file_exists candidate && not (Sys.is_directory candidate) then
-        Some candidate
-      else None)
-
-let content_type_for_asset path =
-  match Filename.extension path with
-  | ".js" -> "application/javascript; charset=utf-8"
-  | ".css" -> "text/css; charset=utf-8"
-  | ".json" -> "application/json; charset=utf-8"
-  | ".map" -> "application/json; charset=utf-8"
-  | ".wasm" -> "application/wasm"
-  | ".svg" -> "image/svg+xml"
-  | ".png" -> "image/png"
-  | ".ico" -> "image/x-icon"
-  | ".woff2" -> "font/woff2"
-  | ".woff" -> "font/woff"
-  | _ -> "application/octet-stream"
-
-let serve_asset target =
-  if contains_path_traversal target then
-    Dream.respond ~status:`Bad_Request "Invalid asset path"
-  else
-    match first_existing_asset target with
-    | None -> Dream.respond ~status:`Not_Found "Asset not found"
-    | Some file ->
-        let body = read_file file in
-        Dream.respond
-          ~headers:[ ("Content-Type", content_type_for_asset file) ]
-          body
-
-let normalize_target = Utopia_route_match.normalize_target
-
-let ssg_output_dir = "_utopia/static"
-
-let static_output_relative_path target =
-  let normalized = normalize_target target in
-  if contains_path_traversal normalized then None
-  else if normalized = "" then Some (ssg_output_dir ^ "/index.html")
-  else Some (ssg_output_dir ^ "/" ^ normalized ^ ".html")
-
-let read_static_html target =
-  match static_output_relative_path target with
-  | None -> None
-  | Some relative_path -> (
-      match first_existing_asset relative_path with
-      | None -> None
-      | Some path -> Some (read_file path))
-
-let target_segments = Utopia_route_match.target_segments
-let strip_query_and_hash = Utopia_route_match.strip_query_and_hash
-let path_segments = Utopia_route_match.path_segments
-let render_matcher_segment = Utopia_route_match.render_matcher_segment
-let route_definition_of_segments = Utopia_route_match.route_definition_of_segments
-let common_prefix_length = Utopia_route_match.common_prefix_length
-
-let bootstrap_module_paths = [ "/dist/client_entry_melange.js" ]
-let dev_overlay_module_path = "/dist/Utopia_dev_client.js"
-let stylesheet_paths = [ "/output.css" ]
-
-let available_bootstrap_module_paths ~dev_mode () =
-  let dev_modules =
-    if dev_mode then
-      [ dev_overlay_module_path ]
-      |> List.filter (fun path -> first_existing_asset path <> None)
-    else []
-  in
-  let base_modules =
-    bootstrap_module_paths
-    |> List.filter (fun path -> first_existing_asset path <> None)
-  in
-  dev_modules @ base_modules
-
-let available_stylesheet_paths () =
-  stylesheet_paths
-  |> List.filter (fun path -> first_existing_asset path <> None)
-
-let available_direct_asset_paths () =
-  available_stylesheet_paths () |> List.map normalize_asset_path
-
-let rec html_renderable_element (element : React.element) : React.element =
-  match element with
-  | React.Client_component { client; _ } -> html_renderable_element client
-  | React.Fragment children -> React.Fragment (html_renderable_element children)
-  | React.List children ->
-      React.List (List.map html_renderable_element children)
-  | React.Array children ->
-      React.Array (Array.map html_renderable_element children)
-  | React.Provider ({ children; _ } as provider) ->
-      React.Provider
-        { provider with children = html_renderable_element children }
-  | React.Consumer children -> React.Consumer (html_renderable_element children)
-  | React.Upper_case_component (name, render) ->
-      React.Upper_case_component
-        (name, fun () -> html_renderable_element (render ()))
-  | React.Async_component (name, render) ->
-      React.Async_component
-        (name, fun () -> Lwt.map html_renderable_element (render ()))
-  | React.Suspense { key; children; fallback } ->
-      React.Suspense
-        {
-          key;
-          children = html_renderable_element children;
-          fallback = html_renderable_element fallback;
-        }
-  | React.Lower_case_element { key; tag; attributes; children } ->
-      React.Lower_case_element
-        {
-          key;
-          tag;
-          attributes;
-          children = List.map html_renderable_element children;
-        }
-  | (React.Empty | React.Text _ | React.Static _) as value -> value
-
-let should_normalize_client_props import_module =
-  match Filename.basename import_module with
-  | basename
-    when starts_with basename "Utopia_router.re"
-         || starts_with basename "Utopia_router_route.re" ->
-      true
-  | _ -> false
-
-let rec normalize_model_value (model : React.model_value) : React.model_value =
-  match model with
-  | React.Model.Function _ | React.Model.Json _ | React.Model.Error _
-  | React.Model.Promise _ ->
-      model
-  | React.Model.List values ->
-      React.Model.List (List.map normalize_model_value values)
-  | React.Model.Assoc entries ->
-      React.Model.Assoc
-        (List.map
-           (fun (name, value) -> (name, normalize_model_value value))
-           entries)
-  | React.Model.Element element ->
-      React.Model.Element (normalize_model_element element)
-
-and normalize_model_element (element : React.element) : React.element =
-  match element with
-  | React.Empty | React.Text _ | React.Static _ -> element
-  | React.Fragment children -> React.Fragment (normalize_model_element children)
-  | React.List children ->
-      React.List (List.map normalize_model_element children)
-  | React.Array children ->
-      React.Array (Array.map normalize_model_element children)
-  | React.Provider ({ children; _ } as provider) ->
-      React.Provider
-        { provider with children = normalize_model_element children }
-  | React.Consumer children -> React.Consumer (normalize_model_element children)
-  | React.Upper_case_component (name, render) ->
-      React.Upper_case_component
-        (name, fun () -> normalize_model_element (render ()))
-  | React.Async_component (name, render) ->
-      React.Async_component
-        (name, fun () -> Lwt.map normalize_model_element (render ()))
-  (* render_html only serializes client props; rewriting the fallback HTML tree here
-     injects wrappers into SSR markup and breaks hydration. *)
-  | React.Client_component ({ import_module; _ } as component) ->
-      React.Client_component
-        {
-          component with
-          props =
-            (if should_normalize_client_props import_module then
-               List.map
-                 (fun (name, value) -> (name, normalize_model_value value))
-                 component.props
-             else component.props);
-        }
-  | React.Suspense { key; children; fallback } ->
-      React.Suspense
-        {
-          key;
-          children = normalize_model_element children;
-          fallback = normalize_model_element fallback;
-        }
-  | React.Lower_case_element { key; tag; attributes; children } ->
-      React.Lower_case_element
-        {
-          key;
-          tag;
-          attributes;
-          children = List.map normalize_model_element children;
-        }
-
-and wrap_raw_inner_html_element (node : React.element) : React.element =
-  match node with
-  | React.Empty | React.Text _ | React.Static _ -> node
-  | React.Fragment children ->
-      React.Fragment (wrap_raw_inner_html_element children)
-  | React.List children ->
-      React.List (List.map wrap_raw_inner_html_element children)
-  | React.Array children ->
-      React.Array (Array.map wrap_raw_inner_html_element children)
-  | React.Provider ({ children; _ } as provider) ->
-      React.Provider
-        { provider with children = wrap_raw_inner_html_element children }
-  | React.Consumer children ->
-      React.Consumer (wrap_raw_inner_html_element children)
-  | React.Upper_case_component (name, render) ->
-      React.Upper_case_component
-        (name, fun () -> wrap_raw_inner_html_element (render ()))
-  | React.Async_component (name, render) ->
-      React.Async_component
-        (name, fun () -> Lwt.map wrap_raw_inner_html_element (render ()))
-  (* Keep the public wrapper for generated projects, but current SRR versions
-     already model dangerouslySetInnerHTML as a prop instead of an element. *)
-  | React.Client_component _ as component -> component
-  | React.Suspense { key; children; fallback } ->
-      React.Suspense
-        {
-          key;
-          children = wrap_raw_inner_html_element children;
-          fallback = wrap_raw_inner_html_element fallback;
-        }
-  | React.Lower_case_element { key; tag; attributes; children } ->
-      React.Lower_case_element
-        {
-          key;
-          tag;
-          attributes;
-          children = List.map wrap_raw_inner_html_element children;
-        }
-
-let meta_tag name content = <meta name content />
-let property_tag property content = <meta property content />
-
-let render_description_meta = function
-  | Some desc -> [ meta_tag "description" desc ]
-  | None -> []
-
-let render_keywords_meta = function
-  | [] -> []
-  | keywords -> [ meta_tag "keywords" (String.concat ", " keywords) ]
-
-let render_authors_meta authors =
-  authors |> List.map (fun author -> meta_tag "author" author)
-
-let render_canonical_link = function
-  | Some url -> [ <link rel="canonical" href=url /> ]
-  | None -> []
-
-let render_robots_meta = function
-  | None -> []
-  | Some (robots : robots) ->
-      let directives =
-        (match robots.index with
-          | Some true -> [ "index" ]
-          | Some false -> [ "noindex" ]
-          | None -> [])
-        @ (match robots.follow with
-          | Some true -> [ "follow" ]
-          | Some false -> [ "nofollow" ]
-          | None -> [])
-        @ match robots.no_archive with Some true -> [ "noarchive" ] | _ -> []
-      in
-      if directives = [] then []
-      else [ meta_tag "robots" (String.concat ", " directives) ]
-
-let render_og_meta = function
-  | None -> []
-  | Some (og : open_graph) ->
-      let opt prop = function
-        | Some value -> [ property_tag prop value ]
-        | None -> []
-      in
-      opt "og:title" og.title
-      @ opt "og:description" og.description
-      @ opt "og:url" og.url
-      @ opt "og:site_name" og.site_name
-      @ opt "og:locale" og.locale @ opt "og:type" og.og_type
-      @ List.concat_map
-          (fun (img : og_image) ->
-            [ property_tag "og:image" img.url ]
-            @ (match img.alt with
-              | Some alt -> [ property_tag "og:image:alt" alt ]
-              | None -> [])
-            @ (match img.width with
-              | Some w -> [ property_tag "og:image:width" (string_of_int w) ]
-              | None -> [])
-            @
-            match img.height with
-            | Some h -> [ property_tag "og:image:height" (string_of_int h) ]
-            | None -> [])
-          og.images
-
-let render_twitter_meta = function
-  | None -> []
-  | Some (tw : twitter) ->
-      let opt name = function
-        | Some value -> [ meta_tag name value ]
-        | None -> []
-      in
-      opt "twitter:card" tw.card
-      @ opt "twitter:title" tw.title
-      @ opt "twitter:description" tw.description
-      @ opt "twitter:site" tw.site
-      @ opt "twitter:creator" tw.creator
-      @ List.map (fun url -> meta_tag "twitter:image" url) tw.images
-
-let render_icons_links icons =
-  icons
-  |> List.map (fun (ic : icon) ->
-      let rel = ic.rel |> Option.value ~default:"icon" in
-      let props =
-        [
-          React.JSX.string "rel" "rel" rel;
-          React.JSX.string "href" "href" ic.href;
-        ]
-        @ (match ic.sizes with
-          | Some s -> [ React.JSX.string "sizes" "sizes" s ]
-          | None -> [])
-        @
-        match ic.mime_type with
-        | Some t -> [ React.JSX.string "type" "type_" t ]
-        | None -> []
-      in
-      React.createElement "link" props [])
-
-let render_verification_meta verification =
-  verification
-  |> List.map (fun (provider, content) ->
-      let name =
-        match provider with
-        | "google" -> "google-site-verification"
-        | "yandex" -> "yandex-verification"
-        | "yahoo" -> "y_key"
-        | custom -> custom
-      in
-      meta_tag name content)
-
-let server_dev_mode = ref false
-
-let html_page ~title ~(meta : metadata) ~body =
-  let stylesheet_links =
-    available_stylesheet_paths ()
-    |> List.map (fun path -> <link rel="stylesheet" href=path />)
-  in
-  let dev_mode_script =
-    if !server_dev_mode then
-      [
-        <script
-          dangerouslySetInnerHTML=object
-                                    method __html =
-                                      {|window.__UTOPIA_DEV_MODE__=true|}
-                                  end
-        />;
-      ]
-    else []
-  in
-  let head =
-    React.createElement "head" []
-      ([
-         <meta charSet="utf-8" />;
-         <meta name="viewport" content="width=device-width, initial-scale=1" />;
-         <title>(React.string title)</title>;
-       ]
-      @ dev_mode_script
-      @ render_description_meta meta.description
-      @ render_keywords_meta meta.keywords
-      @ render_authors_meta meta.authors
-      @ render_canonical_link meta.canonical
-      @ render_robots_meta meta.robots
-      @ render_og_meta meta.open_graph
-      @ render_twitter_meta meta.twitter
-      @ render_icons_links meta.icons
-      @ render_verification_meta meta.verification
-      @ stylesheet_links)
-  in
-  let body_el = <body>body</body> in
-  <html>head body_el</html>
 
 let render_param_value = function
   | One value -> value
@@ -917,7 +467,7 @@ let wrap_with_layouts layouts content =
     layouts content
 
 let render_code_page_fresh route source_file params layouts =
-  let source = read_file source_file in
+  let source = Utopia_assets.read_file source_file in
   let content =
     React.createElement "main" []
       ([
@@ -931,7 +481,7 @@ let render_code_page_fresh route source_file params layouts =
       @ render_params params
       @ [ <pre>(React.string source)</pre> ])
   in
-  html_page ~title:route ~meta:empty_metadata
+  Utopia_html.html_page ~title:route ~meta:empty_metadata
     ~body:(wrap_with_layouts layouts content)
 
 let render_runtime_markdown markdown =
@@ -1006,7 +556,7 @@ let render_route_element route_entry params =
         apply_layout_renderers route_entry.layouts route_entry.layout_renderers
           body
       in
-      html_page ~title ~meta ~body
+      Utopia_html.html_page ~title ~meta ~body
   | Code_page, None ->
       render_code_page route_entry.route route_entry.source_file params
         route_entry.layouts
@@ -1026,14 +576,14 @@ let render_route_element route_entry params =
         apply_layout_renderers route_entry.layouts route_entry.layout_renderers
           body
       in
-      html_page ~title ~meta ~body
+      Utopia_html.html_page ~title ~meta ~body
 
 let render_route_document route_entry request_target params =
   match route_entry.router_shell with
   | Some render_shell ->
       let meta = resolve_metadata route_entry params in
       let title = resolve_title_from_meta meta route_entry in
-      html_page ~title ~meta ~body:(render_shell request_target)
+      Utopia_html.html_page ~title ~meta ~body:(render_shell request_target)
   | None -> render_route_element route_entry params
 
 let take_segments count segments =
@@ -1047,24 +597,30 @@ let take_segments count segments =
   loop count [] segments
 
 let diff_parent_route (route_entry : route_entry) current_path request_target =
-  let target_segments = path_segments request_target in
-  let current_segments = path_segments current_path in
+  let target_segments = Utopia_route_match.path_segments request_target in
+  let current_segments = Utopia_route_match.path_segments current_path in
   let shared_segments =
-    common_prefix_length current_segments target_segments
+    Utopia_route_match.common_prefix_length current_segments target_segments
     |> min (List.length route_entry.segments)
   in
-  route_definition_of_segments
+  Utopia_route_match.route_definition_of_segments
     (take_segments shared_segments route_entry.segments)
 
 let route_navigation_model (route_entry : route_entry) request rendered_element
     =
   match (route_entry.router_tree, route_entry.router_subtree) with
   | Some render_tree, Some render_subtree -> (
-      let full_tree () = render_tree () |> normalize_model_element in
+      let full_tree () =
+        render_tree () |> Utopia_rsc.normalize_model_element
+      in
       match Dream.header request "X-Utopia-Current-Path" with
       | Some current_path -> (
-          let request_target = Dream.target request |> strip_query_and_hash in
-          let current_path = strip_query_and_hash current_path in
+          let request_target =
+            Dream.target request |> Utopia_route_match.strip_query_and_hash
+          in
+          let current_path =
+            Utopia_route_match.strip_query_and_hash current_path
+          in
           if current_path = request_target then
             React.Model.List
               [
@@ -1082,7 +638,8 @@ let route_navigation_model (route_entry : route_entry) request rendered_element
                   [
                     React.Model.Json (`String "diff");
                     React.Model.Json (`String parent_route);
-                    React.Model.Element (normalize_model_element subtree);
+                    React.Model.Element
+                      (Utopia_rsc.normalize_model_element subtree);
                   ]
             | None ->
                 React.Model.List
@@ -1098,14 +655,16 @@ let route_navigation_model (route_entry : route_entry) request rendered_element
               React.Model.Json (`String "");
               React.Model.Element (full_tree ());
             ])
-  | _ -> React.Model.Element (normalize_model_element rendered_element)
-
-let match_segments = Utopia_route_match.match_segments
+  | _ ->
+      React.Model.Element
+        (Utopia_rsc.normalize_model_element rendered_element)
 
 let find_match (routes : route_entry list) path_segments =
   routes
   |> List.find_map (fun (route : route_entry) ->
-      match match_segments route.segments path_segments [] with
+      match
+        Utopia_route_match.match_segments route.segments path_segments []
+      with
       | None -> None
       | Some params -> Some (route, params))
 
@@ -1125,12 +684,17 @@ let rebuild_markdown_registry (routes : route_entry list) =
             })
 
 let markdown_frontmatter ~path =
-  let target = path |> strip_query_and_hash |> normalize_target in
-  let segments = target_segments target in
+  let target =
+    path |> Utopia_route_match.strip_query_and_hash
+    |> Utopia_route_match.normalize_target
+  in
+  let segments = Utopia_route_match.target_segments target in
   let rec loop = function
     | [] -> None
     | entry :: rest -> (
-        match match_segments entry.registry_segments segments [] with
+        match
+          Utopia_route_match.match_segments entry.registry_segments segments []
+        with
         | Some _ -> entry.registry_frontmatter
         | None -> loop rest)
   in
@@ -1162,21 +726,22 @@ let render_index (routes : route_entry list) =
           (React.string ")")
         </li>)
   in
-  html_page ~title:"Utopia dev router" ~meta:empty_metadata
+  Utopia_html.html_page ~title:"Utopia dev router" ~meta:empty_metadata
     ~body:
       <main>
         <h1>(React.string "Routes")</h1> (React.createElement "ul" [] links)
       </main>
 
 let stream_html ?(status = `OK) ~dev_mode element =
-  let element = normalize_model_element element in
+  let element = Utopia_rsc.normalize_model_element element in
   Dream.stream ~status
     ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
     (fun stream ->
       let open Lwt.Syntax in
       let* html, subscribe =
         ReactServerDOM.render_html
-          ~bootstrapModules:(available_bootstrap_module_paths ~dev_mode ())
+          ~bootstrapModules:
+            (Utopia_assets.available_bootstrap_module_paths ~dev_mode ())
           element
       in
       let* () = Dream.write stream html in
@@ -1298,7 +863,7 @@ let request_action_id request =
 
 let content_type_is request prefix =
   match Dream.header request "Content-Type" with
-  | Some value -> starts_with value prefix
+  | Some value -> String.starts_with ~prefix value
   | None -> false
 
 let multipart_form_to_form_data multipart_form =
@@ -1379,12 +944,15 @@ let handle_server_function_request ~lookup_server_function request =
             "This server function expects a multipart/form-data request")
 
 let is_api_target target =
-  String.equal target "api" || starts_with target "api/"
+  String.equal target "api"
+  || String.starts_with ~prefix:"api/" target
 
 let find_api_match (routes : api_route_entry list) path_segments =
   routes
   |> List.find_map (fun (route : api_route_entry) ->
-      match match_segments route.segments path_segments [] with
+      match
+        Utopia_route_match.match_segments route.segments path_segments []
+      with
       | None -> None
       | Some params -> Some (route, params))
 
@@ -1392,8 +960,10 @@ let apply_api_middlewares middlewares handler =
   List.fold_right (fun middleware acc -> middleware acc) middlewares handler
 
 let route_api_request (api_routes : api_route_entry list) request =
-  let target = Dream.target request |> normalize_target in
-  let segments = target_segments target in
+  let target =
+    Dream.target request |> Utopia_route_match.normalize_target
+  in
+  let segments = Utopia_route_match.target_segments target in
   match find_api_match api_routes segments with
   | None ->
       api_error_response ~status:`Not_Found ~error:"API route not found"
@@ -1421,16 +991,12 @@ let accepts_react_component request =
       loop 0
   | None -> false
 
-(* Dev event channel extracted to Utopia_dev_events *)
-let handle_dev_events_sse = Utopia_dev_events.handle_dev_events_sse
-let handle_dev_events_publish = Utopia_dev_events.handle_dev_events_publish
-
 let render_not_found_document (nf : generated_not_found) request_target =
-  html_page ~title:"Not Found" ~meta:empty_metadata
+  Utopia_html.html_page ~title:"Not Found" ~meta:empty_metadata
     ~body:(nf.router_shell request_target)
 
 let not_found_navigation_model (nf : generated_not_found) =
-  let tree = nf.router_tree () |> normalize_model_element in
+  let tree = nf.router_tree () |> Utopia_rsc.normalize_model_element in
   React.Model.List
     [
       React.Model.Json (`String "full");
@@ -1441,27 +1007,29 @@ let not_found_navigation_model (nf : generated_not_found) =
 let route_request (routes : route_entry list)
     (api_routes : api_route_entry list) index_html ~lookup_server_function
     ~not_found ~dev_mode request =
-  let target = Dream.target request |> normalize_target in
+  let target =
+    Dream.target request |> Utopia_route_match.normalize_target
+  in
   (* Dev event endpoints — only in dev mode *)
   if dev_mode && target = "_utopia/dev-events" then
     match Dream.method_ request with
-    | `GET -> handle_dev_events_sse request
-    | `POST -> handle_dev_events_publish request
+    | `GET -> Utopia_dev_events.handle_dev_events_sse request
+    | `POST -> Utopia_dev_events.handle_dev_events_publish request
     | _ -> Dream.respond ~status:`Method_Not_Allowed ""
   else if
-    starts_with target "target/"
-    || starts_with target "dist/"
-    || List.mem target (available_direct_asset_paths ())
-  then serve_asset target
+    String.starts_with ~prefix:"target/" target
+    || String.starts_with ~prefix:"dist/" target
+    || List.mem target (Utopia_assets.available_direct_asset_paths ())
+  then Utopia_assets.serve_asset target
   else if is_api_target target then route_api_request api_routes request
   else
-    let segments = target_segments target in
+    let segments = Utopia_route_match.target_segments target in
     if Dream.method_ request = `POST then
       handle_server_function_request ~lookup_server_function request
     else
       (* Wrap page rendering with request context so server components
          can access the Dream request via Request_context *)
-      with_render_context request (fun () ->
+      Utopia_request_context.with_render_context request (fun () ->
           match find_match routes segments with
           | Some (route_entry, params) ->
               if accepts_react_component request then
@@ -1479,7 +1047,7 @@ let route_request (routes : route_entry list)
                       route_navigation_model route_entry request
                         rendered_element)
               else if (not dev_mode) && route_entry.static then
-                match read_static_html target with
+                match Utopia_assets.read_static_html target with
                 | Some html -> Dream.html html
                 | None ->
                     stream_html ~dev_mode
@@ -1504,7 +1072,8 @@ let route_request (routes : route_entry list)
               if dev_mode && segments = [] then
                 if accepts_react_component request then
                   stream_model ~location:(Dream.target request)
-                    (React.Model.Element (normalize_model_element index_html))
+                    (React.Model.Element
+                       (Utopia_rsc.normalize_model_element index_html))
                 else stream_html ~dev_mode index_html
               else serve_not_found ())
 
@@ -1540,7 +1109,7 @@ let rec run_with_port_fallback ~interface ~port pipeline =
 let start_runtime_routes (routes : route_entry list)
     (api_routes : api_route_entry list) ~lookup_server_function ~not_found
     ~dev_mode =
-  server_dev_mode := dev_mode;
+  Utopia_html.server_dev_mode := dev_mode;
   Printexc.record_backtrace true;
   Logs.set_level (Some Info);
   Logs.set_reporter (Logs_fmt.reporter ());
@@ -1555,164 +1124,34 @@ let start_runtime_routes (routes : route_entry list)
   run_with_port_fallback ~interface:(host_from_env ()) ~port:(port_from_env ())
     pipeline
 
-let ensure_directory path =
-  let parts = String.split_on_char '/' path in
-  let rec build_path current = function
-    | [] -> ()
-    | segment :: rest ->
-        let next = if current = "" then segment else current ^ "/" ^ segment in
-        if next <> "" && not (Sys.file_exists next) then Sys.mkdir next 0o755;
-        build_path next rest
-  in
-  build_path "" parts
+let ssg_render_element (routes : route_entry list) (task : Utopia_ssg.ssg_task)
+    =
+  match
+    List.find_opt
+      (fun (r : route_entry) ->
+        String.equal r.source_file task.page.Utopia_ssg.source_file
+        && String.equal r.route task.page.Utopia_ssg.route)
+      routes
+  with
+  | None ->
+      failwith
+        (Printf.sprintf "SSG: route entry not found for %s"
+           task.page.Utopia_ssg.source_file)
+  | Some route_entry ->
+      let flat_params =
+        task.substituted_params
+        |> List.map (fun (name, value) -> (name, One value))
+      in
+      render_route_document route_entry task.request_target flat_params
 
-let write_file path content =
-  let channel = open_out path in
-  output_string channel content;
-  close_out channel
-
-let ssg_output_path route =
-  if route = "" then ssg_output_dir ^ "/index.html"
-  else ssg_output_dir ^ "/" ^ route ^ ".html"
-
-let render_ssg_page route_entry request_target params =
-  let flat_params =
-    params |> List.map (fun (name, value) -> (name, One value))
-  in
-  let element =
-    render_route_document route_entry request_target flat_params
-    |> normalize_model_element
-  in
-  let open Lwt.Syntax in
-  Lwt_main.run
-    (let* html, subscribe =
-       ReactServerDOM.render_html
-         ~bootstrapModules:(available_bootstrap_module_paths ~dev_mode:false ())
-         element
-     in
-     let buffer = Buffer.create (String.length html + 1024) in
-     Buffer.add_string buffer html;
-     let* () =
-       subscribe (fun chunk ->
-           Buffer.add_string buffer chunk;
-           Lwt.return_unit)
-     in
-     Lwt.return (Buffer.contents buffer))
-
-let copy_ssg_asset relative_path =
-  let relative = normalize_asset_path relative_path in
-  match first_existing_asset relative_path with
-  | Some source ->
-      let dest = ssg_output_dir ^ "/" ^ relative in
-      ensure_directory (Filename.dirname dest);
-      write_file dest (read_file source);
-      Printf.printf "  copied %s\n%!" relative
-  | None -> ()
-
-let ssg_asset_paths () =
-  let rec dedupe seen = function
-    | [] -> List.rev seen
-    | path :: rest when List.mem path seen -> dedupe seen rest
-    | path :: rest -> dedupe (path :: seen) rest
-  in
-  dedupe []
-    (available_stylesheet_paths ()
-    @ available_bootstrap_module_paths ~dev_mode:false ())
-
-type ssg_task = {
-  route_entry : route_entry;
-  request_target : string;
-  params : (string * string) list;
-  output_path : string;
-  display : string;
-}
-
-let substitute_route_params segments params =
-  segments
-  |> List.map (fun seg ->
-      match seg with
-      | Static s -> s
-      | Param (name, _) -> (
-          match List.assoc_opt name params with Some v -> v | None -> name))
-  |> String.concat "/"
-
-let collect_ssg_tasks static_routes =
-  static_routes
-  |> List.concat_map (fun (route_entry : route_entry) ->
-      if route_entry.params = [] then
-        let output = ssg_output_path route_entry.route in
-        let request_target =
-          if route_entry.route = "" then "/" else "/" ^ route_entry.route
-        in
-        [
-          {
-            route_entry;
-            request_target;
-            params = [];
-            output_path = output;
-            display = Printf.sprintf "%s -> %s" ("/" ^ route_entry.route) output;
-          };
-        ]
-      else
-        match route_entry.paths with
-        | None ->
-            Printf.eprintf
-              "  warning: %s is static with params but no paths\n%!"
-              route_entry.source_file;
-            []
-        | Some get_paths ->
-            get_paths ()
-            |> List.map (fun params ->
-                let route_str =
-                  substitute_route_params route_entry.segments params
-                in
-                let output = ssg_output_path route_str in
-                {
-                  route_entry;
-                  request_target = "/" ^ route_str;
-                  params;
-                  output_path = output;
-                  display = Printf.sprintf "/%s -> %s" route_str output;
-                }))
-
-let render_ssg_task task =
-  let html = render_ssg_page task.route_entry task.request_target task.params in
-  write_file task.output_path html
-
-let ssg_max_workers = 8
-
-let run_ssg_tasks_parallel tasks =
-  let task_array = Array.of_list tasks in
-  let total = Array.length task_array in
-  let num_workers = min ssg_max_workers (max 1 total) in
-  if num_workers <= 1 then Array.iter render_ssg_task task_array
-  else
-    let chunk_size = (total + num_workers - 1) / num_workers in
-    let render_chunk start =
-      let stop = min (start + chunk_size) total in
-      for j = start to stop - 1 do
-        render_ssg_task task_array.(j)
-      done
-    in
-    let child_pids =
-      Array.init (num_workers - 1) (fun i ->
-          let pid = Unix.fork () in
-          if pid = 0 then (
-            render_chunk ((i + 1) * chunk_size);
-            exit 0)
-          else pid)
-    in
-    render_chunk 0;
-    Array.iter
-      (fun pid ->
-        match Unix.waitpid [] pid with
-        | _, Unix.WEXITED 0 -> ()
-        | _, Unix.WEXITED code ->
-            Printf.eprintf "SSG worker exited with code %d\n%!" code
-        | _, Unix.WSIGNALED signal ->
-            Printf.eprintf "SSG worker killed by signal %d\n%!" signal
-        | _, Unix.WSTOPPED _ -> ())
-      child_pids
+let ssg_page_of_route_entry (r : route_entry) : Utopia_ssg.ssg_page =
+  {
+    route = r.route;
+    source_file = r.source_file;
+    segments = r.segments;
+    params = r.params;
+    paths = r.paths;
+  }
 
 let ssg_generated (generated_routes : generated_route list) =
   match runtime_routes_of_generated_routes generated_routes with
@@ -1723,21 +1162,8 @@ let ssg_generated (generated_routes : generated_route list) =
       let static_routes =
         routes |> List.filter (fun (r : route_entry) -> r.static)
       in
-      if static_routes = [] then (
-        Printf.printf "SSG: no static pages found\n%!";
-        exit 0);
-      Printf.printf "SSG: rendering %d static page(s)\n%!"
-        (List.length static_routes);
-      ensure_directory ssg_output_dir;
-      ssg_asset_paths () |> List.iter copy_ssg_asset;
-      let tasks = collect_ssg_tasks static_routes in
-      (* Pre-create all output directories to avoid race conditions *)
-      tasks
-      |> List.iter (fun t -> ensure_directory (Filename.dirname t.output_path));
-      run_ssg_tasks_parallel tasks;
-      tasks |> List.iter (fun t -> Printf.printf "  %s\n%!" t.display);
-      Printf.printf "SSG: rendered %d page(s) to %s/\n%!" (List.length tasks)
-        ssg_output_dir
+      let static_pages = List.map ssg_page_of_route_entry static_routes in
+      Utopia_ssg.run ~static_pages ~render:(ssg_render_element routes)
 
 let start_generated ~(pages : generated_route list)
     ~(api_routes : generated_api_route list) ~lookup_server_function

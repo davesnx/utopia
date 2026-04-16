@@ -1,6 +1,6 @@
 # Split Utopia_server.mlx
 
-**Status**: Partial -- extracted Utopia_request_context (83 lines), Utopia_dev_events (276 lines), Utopia_route_match (117 lines). Utopia_server.mlx reduced from 2,225 to 1,760 lines. SSG/HTML/assets extraction deferred due to tight coupling with the rendering pipeline (would require circular dependencies or significant interface refactoring).
+**Status**: Complete -- extracted 7 modules: Utopia_request_context (83 lines), Utopia_dev_events (276 lines), Utopia_route_match (117 lines), Utopia_assets (139 lines), Utopia_rsc (149 lines), Utopia_html (151 lines), Utopia_ssg (186 lines). Utopia_server.mlx reduced from 2,225 to 1,203 lines. The SSG circular dependency (SSG needs render_route_document from server, server calls ssg_generated from SSG) was resolved via a render callback: Utopia_ssg takes a `render_fn` that the server provides as a closure.
 **Priority**: High
 **Dependencies**: None
 
