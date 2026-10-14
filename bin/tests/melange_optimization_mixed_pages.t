@@ -46,6 +46,7 @@ alongside the current runtime/router support modules:
   $ cat _utopia/dune | tr -s ' \n' ' ' | grep -oP 'melange\.emit.*?modules \K[^)]+' | tr ' ' '\n' | sort
   Pages__Dashboard__Page
   Pages__Page
+  Router
   Routes
   Routes_client
   Utopia
@@ -71,6 +72,8 @@ But all pages are in native library:
   Pages__Contact__Page
   Pages__Dashboard__Page
   Pages__Page
+  Router
+  Router_pages
 
 Extraction rules use --extract-client:
 

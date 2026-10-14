@@ -124,5 +124,11 @@ val find_api_conflicts : api_route_entry list -> api_route_entry list list
 val pp_route : string -> string
 (** Pretty-print a route for display (adds leading [/]). *)
 
+val directory_segments : string -> route_segment list
+(** Route segments of the directory that holds an app file (for example
+    [app/notes/[id]/layout.mlx] gives [Static "notes"; Param ("id", Single)]).
+    Raises [Invalid_argument] on an unparsable segment: use it on files that
+    already passed route parsing. *)
+
 val layout_route_path : string -> string
 (** Compute the route path prefix that a layout file applies to. *)

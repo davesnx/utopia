@@ -37,6 +37,7 @@ alongside the current runtime/router support modules:
   Lib
   Lib__Ui
   Pages__Dashboard__Page
+  Router
   Routes
   Routes_client
   Utopia

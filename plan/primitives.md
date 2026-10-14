@@ -49,6 +49,29 @@ A URL path derived from a page's filesystem location. Routes are generated at co
 ### Route Value (`Utopia.Route.t`)
 An opaque navigable route value exposed through the generated `Utopia` module. A route value carries a canonical pathname plus encoded query/hash state. User-facing navigation APIs such as `Utopia.Router.Link` and `Utopia.useRouter().navigate(...)` accept `Utopia.Route.t` instead of raw strings. The route API also exposes decoded `query_entries` and `hash` accessors for generated route matching.
 
+### Router Manifest (`_utopia/Router_manifest.ml`)
+One printed `Router.make` expression that describes every page route for the `server-reason-react` router. The compiler writes it from the scanned `app/` tree (`Generated_router`). It is OCaml syntax but is never compiled: `server-reason-react.router-gen` reads it in a dune rule and produces `Router.ml` (types, links and hooks for the browser and the server) and `RouterRegistry.ml` (the server matcher).
+
+- Page route: `Router.route <Name> ~page:Router_pages.<Name> ~path:"..."`. A `before` export adds `~loader:Router_pages.<Name>_loader ~loaderAs_:before`.
+- Directory with a `layout.*`: `Router.group ~path ~layout`. A directory without a layout only adds to the path of its routes. The root layout is `~layout` on `Router.make`; the root not-found page is `~notFound`.
+- Route names come from the file path (`app/notes/[tag]/page.mlx` gives `Notes_tag_page`; the root page gives `Page`). Static segments are lower-cased.
+- `[...slug]` is `:slug<string...>`. `[[...slug]]` becomes two routes (`<Name>_empty` and `<Name>`) that share one adapter. Every other `[id]` is `:id<string>`.
+- Every route and group carries a `# 1 "app/..."` line directive, so a `router-gen` error names the `app/` file.
+- API routes and middleware are not part of the manifest.
+
+Utopia checks the constraints it can know before `router-gen` runs: param names that clash with router labels, and a layout inside a catch-all directory (`Diagnostics.router_manifest_errors`). The router adds its own checks (duplicate and ambiguous paths, differing param names at one position). Nothing serves from the manifest yet (migration phase 1).
+
+### Router Pages Adapter (`_utopia/Router_pages.ml`)
+Generated native module with one nested module per router attachment. The router calls attachments with every path param and loader result as required labelled arguments. User pages do not take them, so an adapter ignores the params, forwards only `~before` (and `~children` for layouts) to the user's `Pages__*` module, and wraps the result with `Utopia_rsc.wrap_raw_inner_html_element`.
+
+- `<Name>`: page adapter. A markdown page renders its parsed body inside `<main>`.
+- `<Name>_loader`: wraps the `before` export as `RouterRuntime.Loader.Data`, reading the request from `Utopia_request_context`.
+- `<Layout name>`: layout adapter. Takes the path params of its directory chain.
+- `Not_found`: root not-found adapter.
+- `App_error`: root error policy. Utopia has no application errors yet, so its error type is `unit`. The router generator needs a typed root error policy; without one the registry has a non-generalizable type.
+
+The compiler copies `Router.ml` and `Router_pages.ml` into `_utopia/native/` (pages library) and builds `RouterRegistry.ml` in the generated routes server library.
+
 ### Generated Routes Module (`Utopia.Routes`)
 A generated module tree emitted into `_utopia/Routes.ml`. It mirrors the collected page route hierarchy and is the canonical way for user code to construct `Utopia.Route.t` values. Static routes expose `route` values; dynamic routes expose typed `make` builders derived from filename params. The module also emits `type t` plus `Routes.of_route`, which decodes a `Utopia.Route.t` back into the matching route constructor and its typed params/query/hash payload.
 
@@ -167,6 +190,7 @@ Scans route sources recursively, preferring canonical `app/` classification (`pa
 - `_utopia/Routes.ml` (public compatibility shim)
 - `_utopia/Routes_client.ml` (typed route builders and client-safe route parsing)
 - `_utopia/Routes_server.ml` (native-only raw server registries and not-found wiring)
+- `_utopia/Router_manifest.ml` and `_utopia/Router_pages.ml` (Router Manifest and Router Pages Adapter)
 - `_utopia/client_entry.re` (RSC client shell)
 - `_utopia/esbuild.config.mjs` (esbuild configuration)
 - `_utopia/server_main.ml` (copied runtime entrypoint)
@@ -189,6 +213,7 @@ Generated files include:
 - `Routes.ml` -- generated public compatibility shim that re-exports `Routes_client` and preserves native-only metadata/API helpers
 - `Routes_client.ml` -- generated typed route tree and client-safe route parsing surface
 - `Routes_server.ml` -- generated native-only raw server registries and not-found wiring
+- `Router_manifest.ml`, `Router_pages.ml` -- Router Manifest and Router Pages Adapter; dune rules derive `Router.ml` and `RouterRegistry.ml` from the manifest with `router-gen`
 - `client_entry.re` -- RSC client shell (boots React, calls createFromFetch)
 - `esbuild.config.mjs` -- esbuild configuration with the SRR plugin
 - `server_main.ml` -- copied runtime entrypoint that boots `Routes_server`
@@ -426,14 +451,14 @@ A generated executable at `_utopia/server_main.ml` that wires compiler-generated
 
 The built executable lives at `_build/default/_utopia/server_main.exe` for a root project, or `_build/default/<project-path>/_utopia/server_main.exe` for a nested project. CLI `dev` and `prod` flows launch this executable directly. At runtime, the shared server startup path retries upward from the requested `PORT` when bind fails with `EADDRINUSE`, which covers direct `server_main.exe` launches and races after the CLI's preflight port probe.
 
-### Generated Route Descriptor
-A typed OCaml value emitted by generated route registries for each route. It carries `route`, `matcher`, `params`, `source_file`, `layouts`, `kind`, and the router helpers (`router_shell`, `router_tree`, `router_subtree`) needed for SSR and diff navigation. The router helpers are computed at server startup by `Utopia_route_builder.build_router` from the route's matcher and layout info, rather than generated as inline OCaml expressions. The server library converts these descriptors into its runtime routing table without manifest parsing.
+### Generated Route Descriptor (to be replaced)
+Replaced by the Router Manifest once the router path serves requests (migration phases 2 to 5; see `.workplace/plans/srr-router-migration_PLAN.md`). A typed OCaml value emitted by generated route registries for each route. It carries `route`, `matcher`, `params`, `source_file`, `layouts`, `kind`, and the router helpers (`router_shell`, `router_tree`, `router_subtree`) needed for SSR and diff navigation. The router helpers are computed at server startup by `Utopia_route_builder.build_router` from the route's matcher and layout info, rather than generated as inline OCaml expressions. The server library converts these descriptors into its runtime routing table without manifest parsing.
 
-### Route Builder (`Utopia_route_builder`)
-A native-only runtime module at `lib/utopia/Utopia_route_builder.ml` that constructs the router tree, shell, and subtree functions from route metadata and layout render functions. The builder implements the boundary nesting algorithm (creating nested `Utopia.Router.Boundary` elements with `PassThroughLayout` defaults) as real, typechecked OCaml rather than string-based code generation. The generated `server_main.ml` passes each route's matcher, page render function, and layout info to `Utopia_route_builder.build_router`, which returns a record of `{ shell; tree; subtree }` functions.
+### Route Builder (`Utopia_route_builder`) (to be replaced)
+Replaced by the router's own scope plans once the router path serves requests (migration phases 2 to 5). A native-only runtime module at `lib/utopia/Utopia_route_builder.ml` that constructs the router tree, shell, and subtree functions from route metadata and layout render functions. The builder implements the boundary nesting algorithm (creating nested `Utopia.Router.Boundary` elements with `PassThroughLayout` defaults) as real, typechecked OCaml rather than string-based code generation. The generated `server_main.ml` passes each route's matcher, page render function, and layout info to `Utopia_route_builder.build_router`, which returns a record of `{ shell; tree; subtree }` functions.
 
-### Generated Utopia Router API
-A generated module named `Utopia` is compiled into each project's pages library. It exposes the public client router surface for user code, including `Utopia.useRouter()`, `Utopia.make`, `Utopia.callServer`, `Utopia.currentUrl`, `Utopia.browserPath`, `Utopia.Route`, `Utopia.Routes`, `Utopia.Router`, and `Utopia.PassThroughLayout`.
+### Generated Utopia Router API (to be replaced)
+Its router parts are replaced by thin wrappers over the generated `Router` module once the router path serves requests (migration phases 3 to 5). A generated module named `Utopia` is compiled into each project's pages library. It exposes the public client router surface for user code, including `Utopia.useRouter()`, `Utopia.make`, `Utopia.callServer`, `Utopia.currentUrl`, `Utopia.browserPath`, `Utopia.Route`, `Utopia.Routes`, `Utopia.Router`, and `Utopia.PassThroughLayout`.
 
 `Utopia.useRouter()` returns the current request path, the current `Utopia.Route.t`, and a `navigate(~history=?, ~freshness=?, route)` function that accepts typed route values for SPA-style navigation. Typed route matching now happens explicitly through `Utopia.Routes.of_route router.route`. `history` is an explicit variant (`Push` or `Replace`), and `freshness` is an explicit variant (`Use_cache` or `Revalidate`).
 

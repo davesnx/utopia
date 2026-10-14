@@ -25,6 +25,7 @@ Melange modules include the client component page but not server-only page:
 
   $ cat _utopia/dune | tr -s ' \n' ' ' | grep -oP 'melange\.emit.*?modules \K[^)]+' | tr ' ' '\n' | sort
   Pages__Page
+  Router
   Routes
   Routes_client
   Utopia
@@ -46,3 +47,5 @@ Native library still includes all pages:
   $ cat _utopia/dune | tr -s ' \n' ' ' | grep -oP 'library.*?name pages_.*?modules \K[^)]+' | tr ' ' '\n' | sort
   Pages__About__Page
   Pages__Page
+  Router
+  Router_pages

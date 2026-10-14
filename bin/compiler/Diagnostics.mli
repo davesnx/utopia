@@ -34,3 +34,11 @@ val report_missing_paths : Routes.route_entry list -> bool
 val report_unknown_param_accesses : Routes.route_entry list -> bool
 (** Warn about [Params.] accesses for param names not in the route's param list.
     Returns [true] if any warnings were emitted. *)
+
+val router_manifest_errors : Routes.route_entry list -> string list
+(** Check the constraints [server-reason-react.router-gen] enforces, before the
+    manifest is generated, so errors name [app/] files: route params that clash
+    with generated router labels, and layouts inside catch-all directories. *)
+
+val report_router_manifest_errors : string list -> unit
+(** Print router manifest diagnostics to stderr. *)

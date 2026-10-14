@@ -116,6 +116,16 @@ let generated_routes_server_source project =
     (Fpath.v "_utopia/Routes_server.ml")
     "_utopia/Routes_server.ml"
 
+let generated_router_manifest_source project =
+  project_root_ref project
+    (Fpath.v "_utopia/Router_manifest.ml")
+    "_utopia/Router_manifest.ml"
+
+let generated_router_pages_source project =
+  project_root_ref project
+    (Fpath.v "_utopia/Router_pages.ml")
+    "_utopia/Router_pages.ml"
+
 let generated_server_source project =
   project_root_ref project
     (Fpath.v "_utopia/server_main.ml")

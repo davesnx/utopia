@@ -647,14 +647,14 @@ let strip_pages_prefix source_file =
       | Some stripped -> stripped
       | None -> source_file)
 
-let layout_route_path source_file =
+let directory_segments source_file =
   let relative = strip_pages_prefix source_file |> Filename.remove_extension in
   let dir = relative_directory relative in
-  let segments =
-    dir |> normalize_path_segments
-    |> List.map (fun segment ->
-        match parse_param_segment segment with
-        | Ok parsed -> parsed
-        | Error message -> invalid_arg message)
-  in
-  segments |> matcher_of_segments |> pp_route
+  dir |> normalize_path_segments
+  |> List.map (fun segment ->
+      match parse_param_segment segment with
+      | Ok parsed -> parsed
+      | Error message -> invalid_arg message)
+
+let layout_route_path source_file =
+  directory_segments source_file |> matcher_of_segments |> pp_route

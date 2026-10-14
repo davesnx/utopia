@@ -7,6 +7,8 @@ let generated_files project =
     Utopia_path.generated_routes_source project;
     Utopia_path.generated_routes_client_source project;
     Utopia_path.generated_routes_server_source project;
+    Utopia_path.generated_router_manifest_source project;
+    Utopia_path.generated_router_pages_source project;
     Utopia_path.generated_server_source project;
   ]
 
@@ -109,13 +111,14 @@ let run ~build_mode =
     Diagnostics.report_unknown_param_accesses route_entries
   in
   let has_missing_paths = Diagnostics.report_missing_paths route_entries in
+  let router_errors = Diagnostics.router_manifest_errors route_entries in
   let has_errors =
     route_parse_errors <> []
     || reserved_api_namespace_errors <> []
     || api_parse_errors <> [] || route_schema_errors <> [] || conflicts <> []
     || api_conflicts <> []
     || api_param_kind_conflicts <> []
-    || has_unknown_param_accesses || has_missing_paths
+    || has_unknown_param_accesses || has_missing_paths || router_errors <> []
   in
   if has_errors then (
     if route_parse_errors <> [] then
@@ -144,6 +147,8 @@ let run ~build_mode =
               entry.source_file)
           |> List.sort String.compare
           |> List.iter (fun source -> Printf.eprintf "        * %s\n" source)));
+    if router_errors <> [] then
+      Diagnostics.report_router_manifest_errors router_errors;
     if api_param_kind_conflicts <> [] then (
       Printf.eprintf "\n  Invalid API param accessor shapes:\n";
       api_param_kind_conflicts
@@ -226,6 +231,12 @@ let run ~build_mode =
     Generated_routes.generate_server route_entries api_entries ~not_found_file
       ~not_found_layouts
   in
+  let generated_router_manifest =
+    Generated_router.generate_manifest route_entries ~not_found_file
+  in
+  let generated_router_pages =
+    Generated_router.generate_pages route_entries ~not_found_file
+  in
   print_endline dune_rules;
   Filesystem.write_to_file
     (file_ref_path (Utopia_path.generated_dune project))
@@ -241,7 +252,13 @@ let run ~build_mode =
     generated_routes_client;
   Filesystem.write_to_file
     (file_ref_path (Utopia_path.generated_routes_server_source project))
-    generated_routes_server
+    generated_routes_server;
+  Filesystem.write_to_file
+    (file_ref_path (Utopia_path.generated_router_manifest_source project))
+    generated_router_manifest;
+  Filesystem.write_to_file
+    (file_ref_path (Utopia_path.generated_router_pages_source project))
+    generated_router_pages
 
 let extract_client_main source_file =
   let source =

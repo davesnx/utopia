@@ -103,6 +103,12 @@ Dynamic segments are parsed in `Routes.parse_param_segment`:
 - `tree()` -- the complete nested layout/page tree
 - `subtree(parent_route)` -- partial tree below a given layout boundary
 
+### Generated `Router_manifest.ml` and `Router_pages.ml` (not used yet)
+
+The compiler also writes a `server-reason-react` router manifest and its page adapters. The router replaces this router in a later migration phase (`.workplace/plans/srr-router-migration_PLAN.md`). Today nothing serves from them. A dune rule runs `server-reason-react.router-gen` on the manifest and builds `Router.ml` (browser and native) and `RouterRegistry.ml` (native server library), so a manifest error fails the build. See "Router Manifest" and "Router Pages Adapter" in `plan/primitives.md`.
+
+Constraints that the router enforces and the old router did not: route param names cannot be router labels (`children`, `error`, `value`, ...), a layout cannot live in a catch-all directory, and two routes cannot name the param at the same position differently (`app/[id]/page` with `app/[slug]/edit/page`).
+
 ## Server-Side Route Handling
 
 ### Request dispatch (`route_request`)

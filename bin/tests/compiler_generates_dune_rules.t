@@ -35,7 +35,7 @@
   $ grep -qF '(subdir native' _utopia/dune
   $ ! grep -qF 'target Utopia_routes.ml' _utopia/dune
   $ grep -qF '(wrapped false)' _utopia/dune
-  $ grep -qF '(modules Routes_server)' _utopia/dune
+  $ grep -qF '(modules Routes_server RouterRegistry)' _utopia/dune
   $ grep -qF 'routes_server_' _utopia/dune
   $ grep -qF '(modules Routes Routes_client' _utopia/dune
   $ grep -qF '(modules server_main)' _utopia/dune

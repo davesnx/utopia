@@ -10,6 +10,10 @@ let generated_routes_module = "Routes"
 let generated_routes_client_source = "Routes_client.ml"
 let generated_routes_client_module = "Routes_client"
 let generated_routes_server_module = "Routes_server"
+let generated_router_manifest_module = "Router_manifest"
+let generated_router_module = "Router"
+let generated_router_registry_module = "RouterRegistry"
+let generated_router_pages_module = "Router_pages"
 
 let generated_esbuild_config_path () =
   Utopia_path.generated_esbuild_config (Project.project_paths ())
@@ -26,6 +30,7 @@ let melange_libraries =
     "server-reason-react.react-server-dom-esbuild";
     "melange-webapi";
     "melange-fetch";
+    "server-reason-react.router";
     "server-reason-react.runtime";
     "server-reason-react.url_js";
     "melange-json";
@@ -42,6 +47,7 @@ let native_library_libraries generated_utopia_library_name =
     "server-reason-react.fetch";
     "server-reason-react.url_native";
     "server-reason-react.webapi";
+    "server-reason-react.router-native";
     "server-reason-react.rsc-native";
     "melange-json";
   ]
@@ -57,7 +63,14 @@ let server_executable_libraries ~generated_routes_server_library_name =
 
 let routes_server_libraries ~pages_library_name ~api_library_name
     ~generated_utopia_library_name ~has_api_library =
-  let base = [ pages_library_name; generated_utopia_library_name; "utopia" ] in
+  let base =
+    [
+      pages_library_name;
+      generated_utopia_library_name;
+      "utopia";
+      "server-reason-react.router-native";
+    ]
+  in
   if has_api_library then base @ [ api_library_name ] else base
 
 let melange_preprocess_pps =
@@ -215,6 +228,26 @@ let copy_dependency_rule ~deps ~target =
     ~deps:[ Dune_sexp.atom deps ]
     ~target
     ~action:(run "cp" [ "%{deps}"; "%{target}" ])
+    ()
+
+(* router-gen reads the manifest from stdin; --source only names it in
+   diagnostics. The manifest carries `# line` directives, so errors name the
+   app files. *)
+let router_gen_rule ~mode ~target =
+  let open Dune_sexp in
+  let manifest = generated_router_manifest_module ^ ".ml" in
+  rule ~target
+    ~action:
+      (form "with-stdout-to"
+         [
+           atom "%{target}";
+           form "with-stdin-from"
+             [
+               atom (Printf.sprintf "%%{dep:%s}" manifest);
+               run "%{bin:server-reason-react.router-gen}"
+                 [ "--mode"; mode; "--source"; manifest ];
+             ];
+         ])
     ()
 
 (* Relative dependency paths for generated dune rules.
@@ -466,6 +499,14 @@ let generate ?(dev_mode = false) ~source_root ~api_root
       ~action:(run "cp" [ "%{deps}"; "%{target}" ])
       ()
   in
+  let native_router_copy_rules =
+    [ generated_router_module; generated_router_pages_module ]
+    |> List.map (fun module_name ->
+        rule ~target:(module_name ^ ".ml")
+          ~deps:[ atom ("../" ^ module_name ^ ".ml") ]
+          ~action:(run "cp" [ "%{deps}"; "%{target}" ])
+          ())
+  in
   let generated_utopia_library_rule =
     let route_schema_modules =
       route_schema_files
@@ -628,6 +669,7 @@ let generate ?(dev_mode = false) ~source_root ~api_root
       @ [
           generated_routes_module;
           generated_routes_client_module;
+          generated_router_module;
           Utopia_runtime.client_entry_melange_module_name;
         ]
     in
@@ -685,6 +727,7 @@ let generate ?(dev_mode = false) ~source_root ~api_root
         @ if has_app_local_aliases then [ generated_app_local_module ] else []
       in
       prelude_modules @ lib_modules @ page_modules
+      @ [ generated_router_module; generated_router_pages_module ]
     in
     let flags =
       native_library_flags @ open_flags [ "Melange_json.Primitives" ]
@@ -774,12 +817,9 @@ let generate ?(dev_mode = false) ~source_root ~api_root
              native_route_schema_copy_rules;
              native_shared_lib_namespace_rule;
              native_app_local_namespace_rule;
-             [
-               native_routes_copy_rule;
-               native_routes_client_copy_rule;
-               generated_utopia_library_rule;
-               native_library_rule;
-             ]
+             [ native_routes_copy_rule; native_routes_client_copy_rule ]
+             @ native_router_copy_rules
+             @ [ generated_utopia_library_rule; native_library_rule ]
              @ native_api_library_rules;
            ])
   in
@@ -828,7 +868,8 @@ let generate ?(dev_mode = false) ~source_root ~api_root
         field_atom "name" generated_routes_server_library_name;
         field_atom "wrapped" "false";
         field_atoms "flags" native_library_flags;
-        field_atoms "modules" [ generated_routes_server_module ];
+        field_atoms "modules"
+          [ generated_routes_server_module; generated_router_registry_module ];
         field_atoms "libraries"
           (routes_server_libraries ~pages_library_name ~api_library_name
              ~generated_utopia_library_name
@@ -855,7 +896,14 @@ let generate ?(dev_mode = false) ~source_root ~api_root
              melange_route_schema_copy_rules;
              melange_shared_lib_namespace_rule;
              melange_app_local_namespace_rule;
-             [ melange_rule; generated_routes_server_library_rule ];
+             [
+               router_gen_rule ~mode:"handles"
+                 ~target:(generated_router_module ^ ".ml");
+               router_gen_rule ~mode:"registry"
+                 ~target:(generated_router_registry_module ^ ".ml");
+               melange_rule;
+               generated_routes_server_library_rule;
+             ];
              markdown_rules;
              [ native_subdir_rule; esbuild_rule; server_executable; ssg_rule ];
            ])

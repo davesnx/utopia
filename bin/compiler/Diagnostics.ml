@@ -226,3 +226,84 @@ let report_unknown_param_accesses (entries : Routes.route_entry list) =
       \  Fix: rename the param access or update the filename segment to \
        declare it.\n";
     true)
+
+(* Labels the router generator uses for its own arguments. A route input
+   (path param, loader result) with one of these names breaks the generated
+   router. Mirrors [generated_labels] in router_declaration.ml of
+   server-reason-react.router-gen. *)
+let router_reserved_labels =
+  [
+    "applicationStatus";
+    "ariaCurrent";
+    "basePath";
+    "children";
+    "className";
+    "decodeError";
+    "destination";
+    "download";
+    "error";
+    "fallback";
+    "href";
+    "input";
+    "item";
+    "make";
+    "options";
+    "pattern";
+    "registry";
+    "search";
+    "target";
+    "updateSearch";
+    "unsafeDestination";
+    "useNavigation";
+    "useRoute";
+    "useSearch";
+    "useUpdateHash";
+    "value";
+    "values";
+  ]
+
+let router_reserved_param_errors (entries : Routes.route_entry list) =
+  entries
+  |> List.concat_map (fun (entry : Routes.route_entry) ->
+      entry.params |> List.map fst
+      |> List.filter_map (fun name ->
+          if List.mem name router_reserved_labels then
+            Some
+              (Printf.sprintf
+                 "%s: parameter '%s' is a reserved router label; rename the \
+                  segment"
+                 entry.source_file name)
+          else if name = "before" && not entry.static then
+            Some
+              (Printf.sprintf
+                 "%s: parameter 'before' clashes with the `before` loader \
+                  result; rename the segment"
+                 entry.source_file)
+          else None))
+
+let router_layout_in_catch_all_errors (entries : Routes.route_entry list) =
+  entries
+  |> List.concat_map (fun (entry : Routes.route_entry) -> entry.layouts)
+  |> List.sort_uniq String.compare
+  |> List.filter_map (fun layout ->
+      let in_catch_all =
+        Routes.directory_segments layout
+        |> List.exists (function
+          | Utopia_types.Param (_, (Catch_all | Optional_catch_all)) -> true
+          | Utopia_types.Param (_, Single) | Utopia_types.Static _ -> false)
+      in
+      if in_catch_all then
+        Some
+          (Printf.sprintf
+             "%s: a layout cannot live in a catch-all directory; move it above \
+              the catch-all segment"
+             layout)
+      else None)
+
+let router_manifest_errors entries =
+  router_reserved_param_errors entries
+  @ router_layout_in_catch_all_errors entries
+
+let report_router_manifest_errors errors =
+  Printf.eprintf "\n  Routes the router cannot express:\n";
+  errors |> List.iter (fun error -> Printf.eprintf "    - %s\n" error)
