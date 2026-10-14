@@ -669,6 +669,7 @@ let ssg_generated ~router ~page_metadata
       Printf.eprintf "SSG Error: %s\n%!" message;
       exit 1
   | Ok routes ->
+      rebuild_markdown_registry routes;
       let static_routes =
         routes |> List.filter (fun (r : route_entry) -> r.static)
       in
