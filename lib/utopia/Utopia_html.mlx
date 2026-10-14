@@ -110,7 +110,7 @@ let render_verification_meta verification =
       in
       meta_tag name content)
 
-let html_page ~title ~(meta : metadata) ~body =
+let html_page_with_head ~head ~title ~(meta : metadata) ~body =
   let stylesheet_links =
     Utopia_assets.available_stylesheet_paths ()
     |> List.map (fun path -> <link rel="stylesheet" href=path />)
@@ -127,7 +127,7 @@ let html_page ~title ~(meta : metadata) ~body =
       ]
     else []
   in
-  let head =
+  let head_element =
     React.createElement "head" []
       ([
          <meta charSet="utf-8" />;
@@ -144,7 +144,9 @@ let html_page ~title ~(meta : metadata) ~body =
       @ render_twitter_meta meta.twitter
       @ render_icons_links meta.icons
       @ render_verification_meta meta.verification
-      @ stylesheet_links)
+      @ stylesheet_links @ [ head ])
   in
   let body_el = <body>body</body> in
-  <html>head body_el</html>
+  <html>head_element body_el</html>
+
+let html_page = html_page_with_head ~head:React.null

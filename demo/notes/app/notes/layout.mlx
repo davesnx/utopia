@@ -14,10 +14,9 @@ module Sidebar_tag = struct
     let is_active = Utopia.Route.same_pathname router.route route in
     let className =
       if is_active then
-        "js-route-link block border-l border-[#cfcfc8] bg-[#e6e4dc] px-5 py-3 \
-         text-left"
+        "block border-l border-[#cfcfc8] bg-[#e6e4dc] px-5 py-3 text-left"
       else
-        "js-route-link block border-l border-transparent px-5 py-3 text-left \
+        "block border-l border-transparent px-5 py-3 text-left \
          hover:bg-[#f1f0ea]"
     in
     <Utopia.Router.Link to_=route className>

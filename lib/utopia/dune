@@ -34,6 +34,7 @@
   Utopia_router_link
   Utopia_router_route
   Utopia_route_builder
+  Utopia_router_dream
   Utopia_rsc
   Utopia_runtime
   Utopia_server
@@ -57,6 +58,7 @@
   server-reason-react.url_native
   server-reason-react.webapi
   server-reason-react.rsc-native
+  server-reason-react.router-native
   melange-json)
  (preprocess
   (pps

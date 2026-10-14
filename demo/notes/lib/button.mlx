@@ -59,11 +59,7 @@ module Link = struct
       ~kind ?(width = Auto) ?(className = "") () =
     <Utopia.Router.Link
       to_
-      className=(join_classes
-                   [
-                     "js-route-link";
-                     class_name ~kind ~width ~extra:className ();
-                   ])>
+      className=(join_classes [ class_name ~kind ~width ~extra:className () ])>
       children
     </Utopia.Router.Link>
 end

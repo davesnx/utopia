@@ -44,7 +44,7 @@ A non-reserved code module (`.re`, `.ml`, or `.mlx`) under `app/` whose basename
 They are support modules available to `page.*` and `layout.*` files in the same directory scope (the module's directory and descendants). Example: `app/button.mlx` exposes `Button` to pages/layouts under `app/**`.
 
 ### Route
-A URL path derived from a page's filesystem location. Routes are generated at compile time by the compiler and exposed through generated route registries.
+A URL path derived from a page's filesystem location. Routes are generated at compile time by the compiler. The router serves them from the Router Manifest. A path that ends with a slash redirects with 308 to the path without it, and static segments are case-sensitive.
 
 ### Route Value (`Utopia.Route.t`)
 An opaque navigable route value exposed through the generated `Utopia` module. A route value carries a canonical pathname plus encoded query/hash state. User-facing navigation APIs such as `Utopia.Router.Link` and `Utopia.useRouter().navigate(...)` accept `Utopia.Route.t` instead of raw strings. The route API also exposes decoded `query_entries` and `hash` accessors for generated route matching.
@@ -59,7 +59,7 @@ One printed `Router.make` expression that describes every page route for the `se
 - Every route and group carries a `# 1 "app/..."` line directive, so a `router-gen` error names the `app/` file.
 - API routes and middleware are not part of the manifest.
 
-Utopia checks the constraints it can know before `router-gen` runs: param names that clash with router labels, and a layout inside a catch-all directory (`Diagnostics.router_manifest_errors`). The router adds its own checks (duplicate and ambiguous paths, differing param names at one position). Nothing serves from the manifest yet (migration phase 1).
+Utopia checks the constraints it can know before `router-gen` runs: param names that clash with router labels, and a layout inside a catch-all directory (`Diagnostics.router_manifest_errors`). The router adds its own checks (duplicate and ambiguous paths, differing param names at one position). The router serves every page request from the manifest, through `RouterRegistry.server`.
 
 ### Router Pages Adapter (`_utopia/Router_pages.ml`)
 Generated native module with one nested module per router attachment. The router calls attachments with every path param and loader result as required labelled arguments. User pages do not take them, so an adapter ignores the params, forwards only `~before` (and `~children` for layouts) to the user's `Pages__*` module, and wraps the result with `Utopia_rsc.wrap_raw_inner_html_element`.
@@ -67,7 +67,8 @@ Generated native module with one nested module per router attachment. The router
 - `<Name>`: page adapter. A markdown page renders its parsed body inside `<main>`.
 - `<Name>_loader`: wraps the `before` export as `RouterRuntime.Loader.Data`, reading the request from `Utopia_request_context`.
 - `<Layout name>`: layout adapter. Takes the path params of its directory chain.
-- `Not_found`: root not-found adapter.
+- `Not_found`: root not-found adapter. Without a `not-found.*` file it renders the text `Route not found`.
+- `page_metadata`: Page metadata by route id: the `metadata` export of a code page, or a function over the frontmatter of a markdown page. The document function reads it for the title and tags of the matched route. An optional catch-all has two route ids that share one entry.
 - `App_error`: root error policy. Utopia has no application errors yet, so its error type is `unit`. The router generator needs a typed root error policy; without one the registry has a non-generalizable type.
 
 The compiler copies `Router.ml` and `Router_pages.ml` into `_utopia/native/` (pages library) and builds `RouterRegistry.ml` in the generated routes server library.
@@ -215,8 +216,8 @@ Generated files include:
 - `Routes_server.ml` -- generated native-only raw server registries and not-found wiring
 - `Router_manifest.ml`, `Router_pages.ml` -- Router Manifest and Router Pages Adapter; dune rules derive `Router.ml` and `RouterRegistry.ml` from the manifest with `router-gen`
 - `client_entry.re` -- RSC client shell (boots React, calls createFromFetch)
-- `esbuild.config.mjs` -- esbuild configuration with the SRR plugin
-- `server_main.ml` -- copied runtime entrypoint that boots `Routes_server`
+- `esbuild.config.mjs` -- esbuild configuration with the SRR plugin. The plugin scans the whole melange target, so it finds the client components of libraries (`RouterClientRoot`)
+- `server_main.ml` -- copied runtime entrypoint that boots `Routes_server` and passes `RouterRegistry.server` and `Router_pages.page_metadata` to `Utopia_server`
 
 Generated build mirrors include:
 - root `_utopia/Utopia_page__*.re|.ml|.mlx` app page/layout copies for the Melange build
@@ -451,36 +452,47 @@ A generated executable at `_utopia/server_main.ml` that wires compiler-generated
 
 The built executable lives at `_build/default/_utopia/server_main.exe` for a root project, or `_build/default/<project-path>/_utopia/server_main.exe` for a nested project. CLI `dev` and `prod` flows launch this executable directly. At runtime, the shared server startup path retries upward from the requested `PORT` when bind fails with `EADDRINUSE`, which covers direct `server_main.exe` launches and races after the CLI's preflight port probe.
 
-### Generated Route Descriptor (to be replaced)
-Replaced by the Router Manifest once the router path serves requests (migration phases 2 to 5; see `.workplace/plans/srr-router-migration_PLAN.md`). A typed OCaml value emitted by generated route registries for each route. It carries `route`, `matcher`, `params`, `source_file`, `layouts`, `kind`, and the router helpers (`router_shell`, `router_tree`, `router_subtree`) needed for SSR and diff navigation. The router helpers are computed at server startup by `Utopia_route_builder.build_router` from the route's matcher and layout info, rather than generated as inline OCaml expressions. The server library converts these descriptors into its runtime routing table without manifest parsing.
+### Generated Route Descriptor (SSG only, to be removed)
+A typed OCaml value emitted by generated route registries for each route. It carries `route`, `matcher`, `params`, `source_file`, `layouts`, `kind`, and the old router helpers (`router_shell`, `router_tree`, `router_subtree`). Only `utopia export` (SSG) reads it. Page requests do not. It goes with the SSG migration (`.workplace/plans/srr-router-migration_PLAN.md`).
 
-### Route Builder (`Utopia_route_builder`) (to be replaced)
-Replaced by the router's own scope plans once the router path serves requests (migration phases 2 to 5). A native-only runtime module at `lib/utopia/Utopia_route_builder.ml` that constructs the router tree, shell, and subtree functions from route metadata and layout render functions. The builder implements the boundary nesting algorithm (creating nested `Utopia.Router.Boundary` elements with `PassThroughLayout` defaults) as real, typechecked OCaml rather than string-based code generation. The generated `server_main.ml` passes each route's matcher, page render function, and layout info to `Utopia_route_builder.build_router`, which returns a record of `{ shell; tree; subtree }` functions.
+### Route Builder (`Utopia_route_builder`) (SSG only, to be removed)
+A native-only module at `lib/utopia/Utopia_route_builder.ml` that builds the old router tree for SSG. Page requests do not use it. It goes with the SSG migration.
 
-### Generated Utopia Router API (to be replaced)
-Its router parts are replaced by thin wrappers over the generated `Router` module once the router path serves requests (migration phases 3 to 5). A generated module named `Utopia` is compiled into each project's pages library. It exposes the public client router surface for user code, including `Utopia.useRouter()`, `Utopia.make`, `Utopia.callServer`, `Utopia.currentUrl`, `Utopia.browserPath`, `Utopia.Route`, `Utopia.Routes`, `Utopia.Router`, and `Utopia.PassThroughLayout`.
+### Router Handler (`Utopia_router_dream`)
+A thin Dream handler over `RouterServer` at `lib/utopia/Utopia_router_dream.ml`, trimmed from the SRR demo handler (header names the SRR commit). It builds the router request from the Dream request (`Accept: application/react.component` makes an RSC navigation), runs `RouterServer.Server.run`, and writes the `RouterServer.Adapter.reply` with Utopia's bootstrap modules. It runs inside `Utopia_request_context.with_render_context`, including the streamed body, so loaders and components read the request. An exception becomes an error response with a diagnostic id; the id and the exception go to stderr.
 
-`Utopia.useRouter()` returns the current request path, the current `Utopia.Route.t`, and a `navigate(~history=?, ~freshness=?, route)` function that accepts typed route values for SPA-style navigation. Typed route matching now happens explicitly through `Utopia.Routes.of_route router.route`. `history` is an explicit variant (`Push` or `Replace`), and `freshness` is an explicit variant (`Use_cache` or `Revalidate`).
+### Router Document (`Utopia_server.router_document`)
+The function the router calls to build the HTML document of a full response. It reads the matched route and the route params from the response and renders Utopia's own `<head>` (`Utopia_html.html_page_with_head`) from the Page metadata of that route (`Router_pages.page_metadata`). A 404 response has the title `Not Found`; a page without a title uses its pathname. The router metadata element goes last in `<head>`, through `~head`, because the SRR server provider no longer renders it.
 
-`Utopia.Router` mirrors the core router helpers under a namespace and provides `Utopia.Router.Link`, a client link component that renders a real same-origin anchor while upgrading clicks to router navigation using `Utopia.Route.t` values.
+### Utopia Router Wrappers (`Utopia.useRouter`, `Utopia.Router.Link`)
+Thin wrappers over the router runtime in `lib/utopia/Utopia.re`. `useRouter ()` reads `RouterReact.useLocation` and `RouterReact.useNavigation`. `navigate ~history ~freshness route` calls the router `navigate` with `RouterRuntime.destination ~path:(Route.href route)`; `Revalidate` becomes `~revalidate:true`. `Router.Link` is a client component over `RouterReact.link` with the props `to_`, `history`, `className`, `id`, `title`, `rel`, `ariaLabel`, `children` (no function props: a client component cannot receive them). `Utopia.Route.t` stays a Utopia value, because a server function returns it across the RSC boundary and the router destination has no serializer.
+
+### Generated Utopia Router API
+A generated module named `Utopia` is compiled into each project's pages library. It exposes the public client surface for user code: `Utopia.useRouter()`, `Utopia.callServer`, `Utopia.Route`, `Utopia.Routes`, `Utopia.Router` (with `Router.Link` and `Router.useRouter`), `Utopia.Metadata` and `Utopia.Types`.
+
+`Utopia.useRouter()` returns the current request path, the current `Utopia.Route.t`, and a `navigate(~history=?, ~freshness=?, route)` function that accepts typed route values for SPA-style navigation. Typed route matching happens explicitly through `Utopia.Routes.of_route router.route`. `history` is an explicit variant (`Push` or `Replace`), and `freshness` is an explicit variant (`Use_cache` or `Revalidate`).
+
+`Utopia.Router.Link` renders a real same-origin anchor and upgrades clicks to router navigation using `Utopia.Route.t` values.
 
 ### Server Rendering
-Current implementation renders compiled native page/layout modules through the generated server executable. HTML, GET RSC payloads, and POST action responses stream through `ReactServerDOM` wrapped by Dream, with request context and cookie management adapted from the upstream `DreamRSC` pattern.
+The server executable serves page requests with the router (Router Handler). HTML, RSC navigation responses and POST action responses stream through `ReactServerDOM` wrapped by Dream, with request context and cookie management adapted from the upstream `DreamRSC` pattern. The handler is trimmed from the SRR demo handler.
 
-Before GET RSC payloads are serialized, Utopia normalizes route-tree and client-prop elements before passing them to `ReactServerDOM.render_model_value`. On the current `server-reason-react` API, `dangerouslySetInnerHTML` is already represented as a `React.JSX.DangerouslyInnerHtml` prop instead of a standalone `React.element`, so Utopia no longer needs a separate raw-inner-html wrapping pass. It still leaves client-component HTML fallback trees untouched so streamed `text/html` markup stays aligned with hydration.
+All page rendering runs inside `with_render_context`, including the streamed body, so that loaders and server components can access the current Dream request (headers, cookies) via `Request_context`.
 
-All page rendering is wrapped with `with_render_context` so that server components can access the current Dream request (headers, cookies) via `Request_context`.
+When the server runs with `--dev`, `ReactServerDOM` renders with `env:`Dev`. A development client bundle then does not warn about missing keys on every element.
+
+Dispatch order: dev events, assets, API routes, POST server functions, pre-rendered HTML (production), the router.
 
 Target rendering uses `ReactServerDOM` from server-reason-react:
 - **API requests**: requests under `/api/*` resolve through generated API route metadata + middleware/handler registries before server-action and page-route dispatch. Framework-generated API misses/exceptions return JSON envelopes.
-- **Initial page load**: `ReactServerDOM.render_html` streams HTML with embedded RSC payload. Because that payload's root is the full document tree, the generated client entry hydrates the browser `document`, not just `#root`. The server only emits bootstrap `<script>` tags when the expected client bundle asset (currently `dist/client_entry_melange.js`) is actually available, emits stylesheet `<link>` tags for known CSS assets such as `output.css` when present, and when a generated executable sees both source and `_build/default/...` copies of an asset it prefers the source project's `_utopia/dist/` output for bundles while still being able to serve build-root artifacts like `output.css`.
-- **Client navigation**: When `Accept: application/react.component` header is present, `ReactServerDOM.render_model_value` streams either a full route tree or a parent-relative diff tree. If the request also includes `X-Utopia-Current-Path`, the server can answer with a `("diff", parent_route, subtree)` payload when only a nested branch needs to change; otherwise it returns `("full", "", tree)`.
+- **Initial page load**: `ReactServerDOM.render_html` streams HTML with embedded RSC payload. The payload holds `RouterClientRoot`, the router's client component, around the routed tree. Because that payload's root is the full document tree, the generated client entry hydrates the browser `document`, not just `#root`. The server only emits bootstrap `<script>` tags when the expected client bundle asset (currently `dist/client_entry_melange.js`) is actually available, emits stylesheet `<link>` tags for known CSS assets such as `output.css` when present, and when a generated executable sees both source and `_build/default/...` copies of an asset it prefers the source project's `_utopia/dist/` output for bundles while still being able to serve build-root artifacts like `output.css`.
+- **Client navigation**: When `Accept: application/react.component` header is present, the router answers with a `Router-Response: full` (whole tree) or `Router-Response: patch` (only the page, grafted at `replaceFrom`) body, a redirect, or 409 `reload-required`. The client sends `Router-Registry`, `Router-Base-Revision` and `Router-Navigation-From`. A patch needs a root layout.
 - **Server functions**: POST requests are handled via `with_action_context` + `handle_server_function_request`, which decodes action arguments (body or multipart form data), dispatches to the looked-up server function, streams `application/react.action` payloads, and serializes any pending cookies as `Set-Cookie` response headers. Server functions can read request headers/cookies and set response cookies via `Request_context`.
 
 In the current implementation, initial HTML, GET RSC payloads, and POST server-function action responses are all live through the generated `_build/default/_utopia/server_main.exe` runtime.
 
 ### Dev Route Index
-When the root path `/` is requested and no index page is registered, the server renders an auto-generated listing of all routes with links. This is a development convenience feature.
+When the root path `/` is requested in dev mode and no root page exists, the server renders an auto-generated listing of all routes with links. This is a development convenience feature.
 
 ### Live Reload (implemented)
 Dev-mode browser behavior. Full reload only (no HMR/state preservation/per-module swap). On successful rebuild, the CLI restarts the generated server; the browser detects SSE disconnect/reconnect and triggers `location.reload()` when the server comes back healthy. Failed builds show dune diagnostics in an in-browser overlay without reloading. Authoritative design is in `plan/11-dev-full-reload-and-browser-overlay.md`.

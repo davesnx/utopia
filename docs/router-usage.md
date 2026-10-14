@@ -2,7 +2,12 @@
 
 ## Overview
 
-Utopia provides a client-side router with support for type-safe routes, partial (diff) navigation, browser history caching, and server-side rendering. The router is built on React Server Components (RSC) and works without a full page reload on navigation.
+Utopia serves pages and navigates in the browser with the `server-reason-react` router. Pages render on the server as React Server Components (RSC). Navigation in the browser fetches only what changed and does not reload the page. Utopia adds typed route values (`Utopia.Route.t`, `Routes`), page metadata and the `Utopia.useRouter` and `Utopia.Router.Link` wrappers.
+
+URLs follow two rules:
+
+- A path that ends with a slash redirects with 308 to the path without it (`/about/` to `/about`). The query string is kept.
+- Static segments are case-sensitive. `/About` does not match `app/about/page.re`.
 
 ## Defining Routes
 
@@ -31,7 +36,7 @@ app/
 Special files:
 - `page.re` / `page.mlx` -- page component
 - `layout.re` / `layout.mlx` -- layout wrapping all child pages
-- `not-found.re` -- custom 404 page (root only)
+- `not-found.re` -- custom 404 page (root only). Without it, an unknown route answers 404 with the text `Route not found`. Both render inside the root layout.
 
 Route groups `(groupname)` and parallel slots `@name` are invisible in URLs.
 
@@ -132,7 +137,7 @@ Utopia.Route.Params.find_many(params, "slug")  /* Some(["a", "b", "c"]) */
 
 ## `useRouter` Hook
 
-Access the router from any client component inside `<Utopia />`:
+Access the router from any client component:
 
 ```reason
 let router = Utopia.useRouter();
@@ -161,8 +166,12 @@ router.navigate(
 - `Utopia.Replace` -- replaces the current history entry
 
 **`navigation_freshness`:**
-- `Utopia.Use_cache` -- allows diff (partial) navigation when possible (default)
-- `Utopia.Revalidate` -- forces a full re-fetch from the server, bypassing diff and cache
+- `Utopia.Use_cache` -- the default
+- `Utopia.Revalidate` -- asks the server for the whole tree, not a patch
+
+The router keeps no page cache, so both values fetch from the server. `Use_cache` lets the server answer with a patch that replaces only the part that changed. `Revalidate` asks for the whole tree.
+
+`navigate` raises on the server. Call it from event handlers and effects.
 
 ### Examples
 
@@ -205,32 +214,17 @@ Props:
 | `to_` | `Utopia.Route.t` | required | Target route |
 | `history` | `navigation_history` | `Push` | Push or Replace |
 | `className` | `string option` | `None` | CSS class for the anchor |
+| `id` | `string option` | `None` | `id` of the anchor |
+| `title` | `string option` | `None` | `title` of the anchor |
+| `rel` | `string option` | `None` | `rel` of the anchor |
+| `ariaLabel` | `string option` | `None` | `aria-label` of the anchor |
 | `children` | `React.element` | required | Link content |
 
-The component intercepts plain left clicks (no modifier keys) and calls `navigate` instead of triggering a full page load. Modifier clicks (ctrl+click, cmd+click, etc.) fall through to default browser behavior for opening in new tabs.
+The component intercepts plain left clicks (no modifier keys) and navigates instead of loading a full page. Modifier clicks (ctrl+click, cmd+click, etc.) fall through to default browser behavior for opening in new tabs.
 
-## `js-route-link` Class (Delegated Link Interception)
+The props are the ones that a client component can receive from a server component. The router link also accepts `onClick` and `onMouseEnter`, but a function cannot cross the server and client boundary, so `Utopia.Router.Link` does not take them.
 
-As an alternative to `<Utopia.Router.Link>`, you can add the CSS class `js-route-link` to any `<a>` tag to opt into client-side navigation:
-
-```reason
-<a href="/about" className="js-route-link">
-  {React.string("About")}
-</a>
-```
-
-The router registers a global click handler on `window` that checks `event.target.closest("a.js-route-link")`. If found and the link is same-origin, the click is intercepted and routed through `navigate`.
-
-This is useful for:
-- Server-rendered HTML where you can't use client components
-- Third-party content or markdown rendering
-- Any `<a>` tag that should navigate without a full reload
-
-Skipped when:
-- The event has `defaultPrevented`
-- A modifier key is held (meta, ctrl, shift, alt)
-- The anchor has `target` set to anything other than `_self`
-- The anchor has the `download` attribute
+The link works in a server component. A plain `<a>` in server HTML does not navigate on the client; use this component for client navigation.
 
 ## Layouts
 
@@ -248,9 +242,17 @@ let make = (~children) =>
   </html>;
 ```
 
-Layouts are preserved across navigations within the same subtree. Navigating from `/about/team` to `/about/contact` only re-renders the page content inside the `/about` layout -- the root layout and the `/about` layout stay mounted.
+Layouts are preserved across navigations within the same subtree. Navigating from `/about/team` to `/about/contact` only re-renders the page content inside the `/about` layout -- the root layout and the `/about` layout stay mounted. The server sends only the page (a `patch` response).
 
-If no layout file exists for a directory level, the router inserts a transparent pass-through layout (`Utopia.PassThroughLayout`) to maintain the nesting structure.
+This needs a root layout. Without one, every navigation response carries the whole tree.
+
+A directory without a `layout.*` adds no layout. Its pages render inside the nearest layout above.
+
+## Page Metadata
+
+A page can export `metadata`. Its title and tags go into the `<head>` of the document. The title of a page without metadata is its pathname. A 404 response has the title `Not Found`.
+
+The title and tags are set when the server renders the document. Client navigation does not update them.
 
 ## Server Functions and Revalidation
 

@@ -232,7 +232,7 @@ let run ~build_mode =
       ~not_found_layouts
   in
   let generated_router_manifest =
-    Generated_router.generate_manifest route_entries ~not_found_file
+    Generated_router.generate_manifest route_entries
   in
   let generated_router_pages =
     Generated_router.generate_pages route_entries ~not_found_file

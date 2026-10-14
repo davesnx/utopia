@@ -2,22 +2,22 @@
 
 ## Architecture Overview
 
-The router spans three layers: the **compiler** (route discovery and code generation), the **server** (request matching, RSC streaming, diff computation), and the **client** (history management, navigation, layout diffing).
+Utopia keeps the filesystem work: it scans `app/`, checks conventions and writes code. The `server-reason-react` (SRR) router matches requests, renders, and navigates in the browser.
 
 ```
-Compiler                    Server                      Client
-─────────────               ─────────────               ─────────────
-app/ filesystem             Dream request handler       React component
-    │                           │                           │
-    ▼                           ▼                           ▼
-Routes.ml (generated)       route_request()             <Utopia_router>
-    │                           │                           │
-    ▼                           ▼                           ▼
-server_main.ml (generated)  stream_html / stream_model  navigate()
-                                │                           │
-                                ▼                           ▼
-                            RSC wire format              VirtualHistory
-                                                        HistoryCache
+Compiler                       Server                         Client
+─────────────                  ─────────────                  ─────────────
+app/ filesystem                Dream request handler          RouterClientRoot
+    │                              │                              │
+    ▼                              ▼                              ▼
+Router_manifest.ml             Utopia_server.route_request    Utopia.useRouter()
+Router_pages.ml                    │                          Utopia.Router.Link
+    │                              ▼                              │
+    ▼                          Utopia_router_dream.handler        ▼
+Router.ml (router-gen)             │                          RouterReact.useNavigation
+RouterRegistry.ml (router-gen)     ▼
+                               RouterServer.Server.run
+                               RouterServer.Adapter.reply
 ```
 
 ### Key source files
@@ -25,279 +25,150 @@ server_main.ml (generated)  stream_html / stream_model  navigate()
 | File | Layer | Role |
 |------|-------|------|
 | `bin/compiler/Routes.ml` | Compiler | Filesystem scanning, route signature parsing |
-| `bin/compiler/Generated_routes.ml` | Compiler | Generates `Routes.ml` with typed route tree |
-| `bin/compiler/Server_main.ml` | Compiler | Generates `server_main.ml` wiring routes to server |
-| `lib/utopia/Utopia_route.ml` | Shared | Core `Route.t` type, URL parsing, constructors |
-| `lib/utopia/Utopia_server.ml` | Server | Request dispatch, route matching, diff computation |
-| `lib/utopia/Utopia_router.re` | Client | Router component, navigation, history, SSE |
-| `lib/utopia/Utopia_router_route.re` | Client | Layout boundary component |
-| `lib/utopia/Utopia_router_link.re` | Client | `<Link>` component |
-| `lib/utopia/Utopia_route_builder.mlx` | Shared | Builds router tree from route metadata + layouts |
-| `lib/utopia/Utopia.re` | Shared | Public API re-exports |
+| `bin/compiler/Generated_router.ml` | Compiler | Writes `Router_manifest.ml` and `Router_pages.ml` |
+| `bin/compiler/Generated_routes.ml` | Compiler | Writes `Routes.ml`, `Routes_client.ml` (typed route builders), `Routes_server.ml` |
+| `lib/utopia/Utopia_server.mlx` | Server | Request dispatch, API routes, server functions, document function |
+| `lib/utopia/Utopia_router_dream.ml` | Server | Thin Dream handler over `RouterServer` |
+| `lib/utopia/Utopia_request_context.ml` | Server | Request and cookie access for loaders, components and server functions |
+| `lib/utopia/Utopia_html.mlx` | Server | The document: `<html>`, `<head>`, metadata tags |
+| `lib/utopia/Utopia_route.ml` | Shared | `Route.t`: URL parsing and constructors |
+| `lib/utopia/Utopia.re` | Shared | Public API: `useRouter`, `Router.Link`, `Route`, `Metadata` |
+| `lib/utopia/esbuild.config.mjs` | Client build | Bundles the client entry and the client components of libraries |
+
+`Utopia_router.re`, `Utopia_router_route.re`, `Utopia_router_link.re`, `Utopia_route_builder.mlx` and the `route_entry` code of `Utopia_server.mlx` are the old router. Only `utopia export` (SSG) still uses them. They go with the SSG migration.
 
 ## Route Discovery and Code Generation
 
 ### Filesystem scanning
 
-The compiler (`bin/compiler/compiler.ml`) scans the `app/` directory for page and layout files. Route segments are derived from directory names:
+The compiler (`bin/compiler/compiler.ml`) scans `app/` for page and layout files. Directory names give route segments:
 
-- `app/about/page.re` produces segments `["about"]`, matching `/about`
-- `app/users/[id]/page.re` produces segments `["users", Param("id", Single)]`
-- `app/blog/[...slug]/page.re` produces segments `["blog", Param("slug", Catch_all)]`
+- `app/about/page.re` is `/about`
+- `app/users/[id]/page.re` is `/users/:id<string>`
+- `app/blog/[...slug]/page.re` is `/blog/:slug<string...>`
+- `app/docs/[[...slug]]/page.re` is two routes: `/docs` and `/docs/:slug<string...>`, with one shared adapter
 
-Dynamic segments are parsed in `Routes.parse_param_segment`:
-- `[name]` -- single param
-- `[...name]` -- catch-all (one or more segments)
-- `[[...name]]` -- optional catch-all (zero or more segments)
+### Generated `Router_manifest.ml`
 
-### Layout collection
+One printed `Router.make` expression. Every route and group carries a `# 1 "app/..."` line directive, so an error from `router-gen` names the `app/` file. Directories with a `layout.*` become `Router.group`. The root layout is `~layout` on `Router.make`. The root not-found page is `~notFound`: the `not-found.*` file, or a generated page with the text `Route not found`.
 
-`Routes.collect_layouts` walks the directory tree for `layout.*` files. For each page, `layouts_for_file` collects all ancestor layouts from the root down. A page at `app/about/team/page.re` gets layouts: `[app/layout.re, app/about/layout.re]` (if both exist).
+Dune rules run `server-reason-react.router-gen` on the manifest:
 
-### Generated `Routes.ml`
+- `--mode handles` writes `Router.ml`: route types, `useRoute`, `useNavigation`, and a link per route. It is compiled for the browser and the server.
+- `--mode registry` writes `RouterRegistry.ml`: the server matcher, `RouterRegistry.server`.
 
-`Generated_routes.generate` produces a module with:
+`router-gen` rejects routes it cannot accept, for example `app/[id]/page` next to `app/[slug]/edit/page`. Its error names the `app/` file through the line directive. Utopia adds no pre-check for these.
 
-1. **Typed route tree** -- nested modules mirroring the filesystem. Each leaf has a `make` function returning `Utopia_route.t`:
+### Generated `Router_pages.ml`
 
-   ```ocaml
-   module About = struct
-     let make () = Utopia_route.from_segments ~segments:["about"] ()
-     let route = make ()
-   end
+Adapters between app files and the manifest. The router calls an adapter with every path param and loader result as labelled arguments. User pages do not take them, so the adapter forwards only `~before` (and `~children` for layouts). It also holds `page_metadata`: Page metadata by route id, for the document function. See "Router Pages Adapter" in `plan/primitives.md`.
 
-   module Users = struct
-     module Param_id = struct
-       let make ~id () = Utopia_route.from_segments ~segments:["users"; id] ()
-     end
-   end
-   ```
+### Generated `Routes.ml`, `Routes_client.ml`, `Routes_server.ml`
 
-2. **`Current` module** -- a variant type for exhaustive matching:
+`Routes_client` keeps the typed route builders (`Routes.About.route`, `Routes.of_route`). They build `Utopia.Route.t` values. `Routes_server` and the page and layout registries are used by SSG, API routes and the dev route index. Page requests do not use them.
 
-   ```ocaml
-   module Current = struct
-     type t =
-       | Home_page
-       | About_page
-       | Users_param_id of { id : string }
-
-     let of_route route =
-       let segments = Utopia_route.path_segments route in
-       match List.map String.lowercase_ascii segments with
-       | [] -> Some Home_page
-       | ["about"] -> Some About_page
-       | ["users"; id] -> Some (Users_param_id { id })
-       | _ -> None
-   end
-   ```
-
-   Matching is case-insensitive and ordered by specificity (static segments first).
-
-3. **Page metadata** -- route entries with their segment patterns, used by the server for request matching.
-
-### Generated `Routes_server.ml`
-
-`Routes` preserves the public generated route API, including native-only metadata/API helpers. `Routes_server` layers the unavoidable raw page/layout/API registries and not-found wiring on top. The checked-in runtime `server_main.ml` passes `Routes_server` to `Utopia_server`, which calls `Utopia_route_builder.build_router` to produce three closures per route:
-- `shell(location)` -- full document wrapped in `<Utopia_router initialPath=location>`
-- `tree()` -- the complete nested layout/page tree
-- `subtree(parent_route)` -- partial tree below a given layout boundary
-
-### Generated `Router_manifest.ml` and `Router_pages.ml` (not used yet)
-
-The compiler also writes a `server-reason-react` router manifest and its page adapters. The router replaces this router in a later migration phase (`.workplace/plans/srr-router-migration_PLAN.md`). Today nothing serves from them. A dune rule runs `server-reason-react.router-gen` on the manifest and builds `Router.ml` (browser and native) and `RouterRegistry.ml` (native server library), so a manifest error fails the build. See "Router Manifest" and "Router Pages Adapter" in `plan/primitives.md`.
-
-Constraints that the router enforces and the old router did not: route param names cannot be router labels (`children`, `error`, `value`, ...), a layout cannot live in a catch-all directory, and two routes cannot name the param at the same position differently (`app/[id]/page` with `app/[slug]/edit/page`).
-
-## Server-Side Route Handling
+## Server-Side Request Handling
 
 ### Request dispatch (`route_request`)
 
-`Utopia_server.route_request` processes each incoming request:
+`Utopia_server.route_request` handles each request in this order:
 
-1. Dev endpoints (`/_utopia/dev-events`) -- SSE for hot reload
-2. Static assets (`/target/`, `/dist/`, stylesheets) -- served directly
-3. API routes (paths starting with `api/`) -- dispatched to API handlers
-4. POST requests -- handled as server function calls
-5. Page routes -- matched against registered route entries
+1. Dev endpoints (`/_utopia/dev-events`), dev mode only.
+2. Assets (`/target/`, `/dist/`, stylesheets).
+3. API routes (paths under `api/`). An unknown path under `api/` answers with a JSON 404 and never reaches the router.
+4. `POST`: server function call. The client posts to the current URL, so this works on any path.
+5. In production, pre-rendered HTML in `_utopia/static/` for a document request.
+6. The router: `Utopia_router_dream.handler`.
 
-### Route matching (`match_segments`)
+### The router handler
 
-Routes are tried in specificity order. The matching algorithm walks route segments against URL path segments:
+`Utopia_router_dream.handler` is a trimmed copy of the demo handler in SRR (`demo/dream-router/DreamRouter.ml`, commit `e29bb8c`). For one request it:
 
-```
-Static "about" :: rest  matches  "about" :: rest     (exact string match, case-insensitive)
-Param("id", Single)     matches  any single segment  (captures as param)
-Param("slug", Catch_all)         matches  one or more remaining segments
-Param("slug", Optional_catch_all) matches zero or more remaining segments
-```
+1. Wraps everything in `Utopia_request_context.with_render_context`, including the `Dream.stream` callbacks. A `before` loader and a component that renders while the body streams both read the request.
+2. Builds a `RouterServer.ServerEngine.request`. `Accept: application/react.component` makes it an RSC navigation (`Rsc`); anything else is a document request. The headers `Router-Navigation-From`, `Router-Registry` and `Router-Base-Revision` give the navigation facts.
+3. Runs `RouterServer.Server.run`: match, decode, run loaders, resolve the plan. An exception inside a loader or a render becomes an error response that carries only a diagnostic id. The id and the exception go to stderr (`[utopia.server] internal error <id>: ...`).
+4. Passes the outcome to `RouterServer.Adapter.reply`, which gives status, headers and body. Utopia writes the body with its bootstrap modules.
 
-Specificity weights: `Static` (4) > `Single` (3) > `Catch_all` (2) > `Optional_catch_all` (1). Routes with higher total specificity are tried first, so `/users/settings` always takes priority over `/users/[id]`.
+The page cache is off (`pageCacheCapacity` is 0). Back and forward fetch the page again.
 
-### Full HTML vs RSC response
+### Responses
 
-The server checks the `Accept` header to decide the response format:
+| Request | Outcome | Response |
+|---------|---------|----------|
+| Document | `Full` | 200 (or the status of the plan) with the HTML document |
+| Document | `Redirect` / `PermanentRedirect` | 303 / 308 with `Location` |
+| Document, path ends with `/` | `PermanentRedirect` | 308 to the path without the slash |
+| RSC | `Full` | `Router-Response: full`, the whole tree |
+| RSC | `Patch` | `Router-Response: patch`, only the page, to graft at `replaceFrom` |
+| RSC | `ReloadRequired` | 409: the client was built from another route table; it reloads |
 
-- **No special header** (initial page load): `stream_html` renders a full HTML document with embedded RSC data for hydration. The RSC stream is inlined so the client can hydrate without an extra round-trip.
-- **`Accept: application/react.component`** (client navigation): `stream_model` returns the RSC wire format directly. The client decodes this progressively via `ReactServerDOMEsbuild.createFromFetch`.
+Every response has `Vary: Accept`. RSC responses add `Router-Registry`, `Cache-Control: private, no-store`, `X-Location` and `X-Content-Type-Options: nosniff`.
 
-### Diff computation (`route_navigation_model`)
+Static segments are case-sensitive: `/About` does not match `/about`.
 
-When the client navigates, it may send an `X-Utopia-Current-Path` header containing the current route. The server uses this to compute a partial response:
+A patch is possible only when the shared part of the old and new branch is a layout that renders an outlet. Without a root layout, every RSC response is `full`.
 
-1. **Same path** -- returns the full tree (needed for revalidation).
-2. **Different path, shared prefix exists** -- computes `diff_parent_route` (the longest shared layout boundary path), renders only the subtree below it, and returns `["diff", parentRoute, subtreeElement]`.
-3. **No shared prefix or subtree render fails** -- falls back to `["full", "", fullTreeElement]`.
+### The document
 
-`diff_parent_route` finds the common prefix of URL segments between current and target paths, capped by the route definition's segment count. For example, navigating from `/about/team` to `/about/contact` where the route has segments `["about", Param("page", Single)]` yields a parent route of `/about`.
+The router calls the `document` hook with `~head` (the router metadata element) and the routed children. `Utopia_server.router_document` builds the page with `Utopia_html.html_page_with_head`:
 
-## Client-Side Router
+- The title and tags come from the Page metadata of the matched route (`page_metadata` in `Router_pages.ml`), with the route params. The title falls back to the pathname.
+- A 404 response uses the title `Not Found`.
+- `~head` is placed last inside `<head>`. Utopia passes no router metadata, so it is empty today.
 
-### Component tree
+The SRR server provider does not render metadata. Without this hook a page has no title and no meta tags.
 
-```
-<Utopia_router initialPath children>
-  └─ React.Context.Provider (router state)
-      └─ <Utopia_router_route path="/" layout={rootLayout}>
-           └─ <Utopia_router_route path="/about" layout={aboutLayout}>
-                └─ <Utopia_router_route path="/about/team" layout={pageElement}>
-```
+Layout metadata is not merged yet.
 
-`<Utopia_router>` is a `@react.client.component` that manages all navigation state. It wraps `children` in a context provider exposing `{ path, route, navigate }`.
+### Dev route index
 
-### Navigation flow
-
-When `navigate(~history, ~freshness, targetRoute)` is called:
-
-```
-1. Compute current and target paths
-2. Same browser path and not revalidating?     -> no-op
-3. Same request path (only hash changed)?      -> update history + state
-4. Otherwise:
-   a. Determine if diff is possible (different pathname + not revalidating)
-   b. Fetch from server with appropriate headers
-   c. Decode RSC response -> (mode, parentRoute, element)
-   d. If "diff" mode:
-      - Find layout boundary via VirtualHistory
-      - Swap page content in-place
-      - Cache as DiffPage
-   e. If "full" mode:
-      - Replace entire page tree
-      - Cache as FullPage
-   f. Update browser history (push or replace)
-   g. Update React state (route + path)
-```
-
-On error, the router reports to the dev overlay via `window.__utopia_dev_report_error`.
-
-### `commitNavigation` helper
-
-Inside `navigate`, a local `commitNavigation` function handles the common pushState/replaceState + state update sequence. This is called from the hash-only branch, the diff branch, and the full-page branch, avoiding duplicated history manipulation code.
-
-## VirtualHistory
-
-`VirtualHistory` tracks active layout boundaries on the client. It's a mutable list of `{ path, renderPage }` entries.
-
-### How entries are registered
-
-Each `<Utopia_router_route>` component registers itself on first render (client only) via `VirtualHistory.push(~path, ~renderPage)`. The `renderPage` callback is the layout boundary's state setter -- calling it swaps the page content inside that layout without unmounting the layout itself.
-
-### How entries are used during navigation
-
-When a diff response arrives with `parentRoute = "/about"`:
-
-1. `VirtualHistory.find("/about")` looks up the layout boundary at that path
-2. `cleanPathState("/about")` removes entries for deeper paths (they'll be recreated when the new subtree renders)
-3. `route.renderPage(subtreeElement)` calls the boundary's setter, swapping in the new page
-
-### Cleanup
-
-- `VirtualHistory.cleanup()` -- called by `renderFullPage`, clears all entries (a full page replace destroys all layout boundaries; new ones register on render)
-- `VirtualHistory.cleanPathState(path)` -- called by `renderDiffPage`, removes entries deeper than `path` (they'll re-register when the new subtree mounts)
-
-### Data structure
-
-The backing store is a mutable `ref(list)`. Operations are O(n) where n is the nesting depth (typically 2-5 levels). `push` uses a single-pass recursive traversal that replaces-or-appends in one allocation.
-
-## HistoryCache
-
-`HistoryCache` is an LRU cache (max 16 entries) keyed by `request_path`. It stores the React element tree for previously visited pages so browser back/forward can restore them instantly.
-
-### Cache entry types
-
-```reason
-type page =
-  | FullPage(React.element)              /* complete page tree */
-  | DiffPage(string, React.element)      /* (parentRoute, subtree element) */
-```
-
-### Population
-
-- **Initial load**: the current page is cached as `FullPage`
-- **Full navigation**: the fetched element is cached as `FullPage`
-- **Diff navigation**: the subtree is cached as `DiffPage(parentRoute, element)`
-
-### Consumption on popstate (back/forward)
-
-When the user hits back/forward, the `handlePopState` handler fires:
-
-1. **`FullPage(page)` in cache** -- calls `renderFullPage(page)` for instant restore
-2. **`DiffPage(parentRoute, page)` in cache** -- attempts `renderDiffPage`. If the layout boundary still exists in VirtualHistory, the page swaps in instantly. If not (e.g., after a full page render destroyed the boundaries), falls back to a fresh fetch with `Replace + Revalidate`.
-3. **Not in cache** (evicted from LRU) -- triggers a fresh navigation with `Replace + Revalidate`
-
-### Eviction
-
-When the cache reaches 16 entries, the oldest entry (FIFO) is evicted. The `keyQueue` maintains insertion order; `Hashtbl` provides O(1) lookup.
-
-## Platform Splits (`switch%platform`)
-
-The router uses Melange's platform-conditional compilation to handle server vs client differences:
-
-| Function | Client | Server |
-|----------|--------|--------|
-| `browserWindow()` | `window` | `failwith(...)` |
-| `browserHistory()` | `window.history` | `failwith(...)` |
-| `browserEventTarget()` | `window` as EventTarget | `failwith(...)` |
-| `currentUrl()` | `new URL(location.href)` | `failwith(...)` |
-| `findRouteAnchor(event)` | DOM traversal | `None` |
-| Context provider | `React.createElement(provider, ...)` | `provider(...)` |
-
-Functions annotated `let%browser_only` (`reportNavigationError`, `fetchNavigation`, `navigate`) are compiled away entirely on the server.
-
-The server-side provider supplies a `navigate` function that always throws -- navigation only happens on the client.
-
-## SSE Connection (Dev Mode)
-
-In development, the router's companion module `Utopia_dev_client` maintains a Server-Sent Events connection to `/_utopia/dev-events`. This drives:
-
-- **Build state updates** -- the overlay shows a progress bar during rebuilds and error modals for build failures
-- **Auto-reload** -- when a build transitions from non-healthy to healthy, the page reloads automatically via `window.location.reload()`
-- **Reconnection** -- when the SSE connection drops (server restart), the client shows a progress bar and reloads once reconnected
-
-The SSE lifecycle is independent of the router's navigation system but shares the same page context.
-
-## React Server Components Integration
-
-### Initial page load
-
-The server renders the page to HTML via `ReactServerDOM.render_html`, embedding the RSC data stream inline. On the client, `client_entry.re` reads this stream from `window.srr_stream.readable_stream` and passes it to `ReactServerDOMEsbuild.createFromReadableStream` to hydrate the React tree.
-
-### Client navigation
-
-`fetchNavigation` sends a `fetch()` request with `Accept: application/react.component`. The response promise is passed directly to `ReactServerDOMEsbuild.createFromFetch`, which progressively decodes the RSC wire format. The resolved value is a `(mode, parentRoute, element)` tuple that the router uses to update the page.
+In dev mode, a document request for `/` with no root page shows a list of the routes.
 
 ### Server functions
 
-Server functions (RPCs) are transported via `Utopia_call_server.callServer`, which is passed as the `~callServer` option to both `createFromReadableStream` (hydration) and `createFromFetch` (navigation). This allows server components to reference server functions that the client can invoke transparently.
+POST requests are handled by `handle_server_function_request` with `with_action_context`. It decodes the action arguments (body or multipart form data), runs the function, streams `application/react.action`, and sends pending cookies as `Set-Cookie`.
 
-## Layout Boundary Component (`Utopia_router_route`)
+## Client-Side Router
 
-Each node in the router tree is a `<Utopia_router_route>` component that:
+### Document and hydration
 
-1. Holds a `pageconsumer` state (the page content rendered inside this layout)
-2. On first client render, registers with `VirtualHistory.push(~path, ~renderPage)` where `renderPage` is its state setter
-3. Renders: `layout(pageconsumer)` -- the layout wrapping the current page
+The server renders the document to HTML with `ReactServerDOM.render_html` and embeds the RSC payload. `client_entry.re` reads `window.srr_stream` and hydrates the whole `document` with `ReactServerDOMEsbuild.createFromReadableStream ~callServer`. The payload contains `RouterClientRoot`, a client component from `server-reason-react.router`. It holds the navigation state. Because hydration passes `~callServer`, the router client finds it later and does not need its own.
 
-This is the mechanism that makes partial navigation possible: the server can send just a subtree, and the router can inject it at the right layout boundary without re-rendering anything above it.
+### Client bundle
 
-When no user-defined layout exists at a directory level, `PassThroughLayout` (an identity component: `children => children`) fills the gap. This preserves the nesting structure so diff navigation can still target intermediate boundaries.
+`esbuild.config.mjs` gives the SRR esbuild plugin the whole melange target (`_utopia/target`), not only the project folder. The plugin then finds `RouterClientRoot` and `RouterOutlet` in `target/node_modules/server-reason-react.router/`. `server-reason-react.router` is a library of `melange.emit`.
+
+### Navigation
+
+`RouterReact.useNavigation` gives `navigate ~history ~revalidate destination`. The client sends the registry fingerprint, its revision and the location it leaves. The server answers with `full`, `patch`, a redirect or `reload-required`. The router replaces only the changed part of the tree, keeps the layouts above it mounted, restores scroll, and updates the URL.
+
+### `Utopia.useRouter` and `Utopia.Router.Link`
+
+Both are wrappers in `Utopia.re`:
+
+- `useRouter ()` reads `RouterReact.useLocation ()` for `path` and `route`, and `RouterReact.useNavigation ()` for `navigate`. `Utopia.Route.t` stays a Utopia value, so a server function can return it and `Routes.of_route` can match it. `navigate` turns it into a router destination (`RouterRuntime.destination ~path:(Route.href route)`). `~freshness:Revalidate` becomes `~revalidate:true`.
+- `Router.Link` is a client component. It renders `RouterReact.link` with the destination of `to_`. A server component can use it, because its props are serializable.
+
+On the server, a client component renders during SSR inside the router provider, so `useRouter` returns the location of the request. `navigate` raises there.
+
+Generated `Router.<Route>.make` links are plain `<a>` when rendered by a server component, so they do not navigate on the client. Use `Utopia.Router.Link` for client navigation.
+
+## SSE Connection (Dev Mode)
+
+In development, `Utopia_dev_client` keeps a Server-Sent Events connection to `/_utopia/dev-events`. It drives:
+
+- **Build state updates**: the overlay shows a progress bar during rebuilds and error modals for build failures.
+- **Auto-reload**: when a build goes from not healthy to healthy, the page reloads with `window.location.reload()`.
+- **Reconnection**: when the connection drops (server restart), the client shows a progress bar and reloads once reconnected.
+
+The SSE connection does not depend on the router.
+
+## React Server Components Integration
+
+### Server functions
+
+Server functions are transported by `Utopia_call_server.callServer`. It is passed as `~callServer` when the page hydrates. The router client reuses it for navigation responses, so a server function in a page reached by client navigation runs.
+
+### Server function results
+
+A server function can return `Utopia.Route.t`. The wire format is the Utopia route record (`{"pathname":...,"request_path":...,"href":...}`). The client then calls `router.navigate` with it.

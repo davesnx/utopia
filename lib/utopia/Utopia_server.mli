@@ -49,13 +49,6 @@ type generated_api_route = {
   handler : Dream.handler;
 }
 
-type generated_not_found = {
-  render : unit -> React.element;
-  layout_renderers : (React.element -> React.element) list;
-  router_shell : string -> React.element;
-  router_tree : unit -> React.element;
-}
-
 type generated_not_found_registry = {
   not_found_layouts : string list;
   not_found_render : unit -> React.element;
@@ -161,16 +154,6 @@ module Generated_api_route : sig
     generated_api_route
 end
 
-module Generated_not_found : sig
-  val make :
-    render:(unit -> React.element) ->
-    layout_renderers:(React.element -> React.element) list ->
-    router_shell:(string -> React.element) ->
-    router_tree:(unit -> React.element) ->
-    unit ->
-    generated_not_found
-end
-
 module Generated_not_found_registry : sig
   val make :
     layouts:string list ->
@@ -192,6 +175,10 @@ module Generated_registry : sig
 end
 
 (** {1 Markdown payload} *)
+
+val metadata_of_markdown : Utopia_markdown.page_metadata -> metadata
+(** Convert markdown frontmatter metadata to a Page metadata value. Used by the
+    generated [Router_pages] module. *)
 
 val make_markdown_payload :
   markdown_body:string ->
@@ -239,18 +226,22 @@ val api_param_optional_many : Dream.request -> string -> string list
 val start_generated :
   pages:generated_route list ->
   api_routes:generated_api_route list ->
+  router:(React.element, 'error) RouterServer.Server.t ->
+  page_metadata:(string * ((string * string) list -> metadata)) list ->
   lookup_server_function:(string -> ReactServerDOM.server_function option) ->
-  ?not_found:generated_not_found option ->
   ?dev_mode:bool ->
   unit ->
   unit
-(** Start the server with pre-resolved route descriptors. *)
+(** Start the server with pre-resolved route descriptors. [router] serves every
+    page request. [page_metadata] maps a router route id to the Page metadata
+    function of that route. *)
 
 val run_generated_cli :
   pages:generated_route list ->
   api_routes:generated_api_route list ->
+  router:(React.element, 'error) RouterServer.Server.t ->
+  page_metadata:(string * ((string * string) list -> metadata)) list ->
   lookup_server_function:(string -> ReactServerDOM.server_function option) ->
-  ?not_found:generated_not_found option ->
   unit ->
   unit
 (** CLI entry point: parses [--ssg] and [--dev] from [Sys.argv], then either
@@ -258,13 +249,16 @@ val run_generated_cli :
 
 val run_generated_routes_server_cli :
   (module Generated_routes_server) ->
+  router:(React.element, 'error) RouterServer.Server.t ->
+  page_metadata:(string * ((string * string) list -> metadata)) list ->
   lookup_server_function:(string -> ReactServerDOM.server_function option) ->
   unit ->
   unit
-(** Registry-based CLI entry point. Resolves pages, API routes, and not-found
-    from the generated {!Generated_routes_server} module and its companion
-    registry, then delegates to {!run_generated_cli}. This is the entry point
-    used by the generated [server_main.ml]. *)
+(** Registry-based CLI entry point. Resolves pages and API routes from the
+    generated {!Generated_routes_server} module and its companion registry, then
+    delegates to {!run_generated_cli}. [router] is the generated
+    [RouterRegistry.server]. This is the entry point used by the generated
+    [server_main.ml]. *)
 
 val ssg_generated : generated_route list -> unit
 (** SSG entry point: resolve routes, render static pages to [_utopia/static/],

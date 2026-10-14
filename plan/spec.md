@@ -265,13 +265,15 @@ Note: `Page.ml` still contains a programmatic `register`/`page` API. This is leg
 
 ### Route matching (implemented)
 
-At request time, the server matches URL segments against routes ordered by specificity:
+At request time, the `server-reason-react` router matches the path against the Router Manifest. Routes with more static segments win:
 1. Static segments (highest priority, score 4)
 2. Single dynamic params (score 3)
 3. Catch-all params (score 2)
 4. Optional catch-all params (lowest priority, score 1)
 
-Static segment matching is case-insensitive.
+Static segment matching is case-sensitive: `/About` does not match `app/about/page.re` and answers 404.
+
+A request path that ends with a slash (`/about/`) redirects with 308 to the path without it (`/about`), keeping the query string. The root path `/` is canonical. The router redirects only document requests with a `Location` header; an RSC navigation request to such a path receives the redirect as a response of the protocol.
 
 ### Conflict detection (implemented)
 
@@ -412,10 +414,10 @@ Browser -> GET /about -> Server renders route shell -> ReactServerDOM.render_htm
 
 **Client-side navigation** (GET with `Accept: application/react.component`):
 ```
-Client JS -> fetch("/about", {headers: {"Accept": "application/react.component", "X-Utopia-Current-Path": currentPath}})
-  -> Server renders either a full route tree or a parent-relative diff tree -> ReactServerDOM.render_model_value
-  -> RSC payload (`["full", "", tree]` or `["diff", parentRoute, subtree]`)
-  -> Client reads stream via createFromFetch, updates the whole page or only the nested branch without a full page reload
+Client JS -> fetch("/about", {headers: {"Accept": "application/react.component", "Router-Registry": registry, "Router-Base-Revision": revision, "Router-Navigation-From": currentLocation}})
+  -> Router answers `Router-Response: full` (whole tree) or `Router-Response: patch` (the page, to graft at `replaceFrom`) -> ReactServerDOM.render_model_value
+  -> Router client (`RouterClientRoot`) decodes the stream, updates the whole page or only the nested branch without a full page reload
+  -> A route table that differs from the client's answers 409 `reload-required`; the client reloads
 ```
 
 **Server function** (POST):
@@ -425,9 +427,9 @@ Client JS -> POST /about (with action ID + args)
   -> Executes server function, returns response
 ```
 
-The generated pages library now also exposes a public `Utopia.useRouter()` hook, an opaque `Utopia.Route.t`, a generated `Utopia.Routes` module tree with `type t` plus `of_route`, and a `Utopia.Router.Link` client link component for user code. `Utopia.useRouter()` returns the current request path and the raw `Utopia.Route.t`; typed route inspection happens explicitly through `Utopia.Routes.of_route router.route`. Utopia's generated client shell intercepts same-origin `.js-route-link` anchors for SPA navigation and uses the hook for programmatic navigation.
+The generated pages library now also exposes a public `Utopia.useRouter()` hook, an opaque `Utopia.Route.t`, a generated `Utopia.Routes` module tree with `type t` plus `of_route`, and a `Utopia.Router.Link` client link component for user code. `Utopia.useRouter()` returns the current request path and the raw `Utopia.Route.t`; typed route inspection happens explicitly through `Utopia.Routes.of_route router.route`. `Utopia.useRouter()` and `Utopia.Router.Link` are thin wrappers over the router runtime (`RouterReact.useNavigation`, `RouterReact.useLocation`, `RouterReact.link`). Plain anchors with the class `js-route-link` no longer navigate on the client; use `Utopia.Router.Link`.
 
-The generated runtime surface is now split between a real shared library and project-specific generated routes. The shared public `utopia` library owns the reusable runtime modules (`Utopia`, `Utopia_call_server`, `Utopia_route`, `Utopia_router`, `Utopia_router_link`, `Utopia_router_route`, `Utopia_route_builder`, `Utopia_server`, `Utopia_types`, and `FunctionReferences`), while generated projects only emit `_utopia/Routes.ml` plus their page/lib mirrors and runtime entry files.
+The generated runtime surface is now split between a real shared library and project-specific generated routes. The shared public `utopia` library owns the reusable runtime modules (`Utopia`, `Utopia_call_server`, `Utopia_route`, `Utopia_router_dream`, `Utopia_server`, `Utopia_types`, and `FunctionReferences`, plus the old router modules that only SSG still uses), while generated projects only emit `_utopia/Routes.ml` plus their page/lib mirrors and runtime entry files.
 
 ### SSR (partial)
 
@@ -628,15 +630,15 @@ This separation means the framework server logic is reusable and the user's page
 3. If the target is `/api/*`, match API routes first
 4. For matched API routes, run middleware chain and handler; framework-generated API errors return JSON envelopes
 5. If the request is `POST` and not handled by API routing, resolve the server function from generated `FunctionReferences` and stream an `application/react.action` response
-6. Match URL segments against generated page routes ordered by specificity
-7. For ordinary `GET`, render the compiled route shell/document and stream HTML with `ReactServerDOM.render_html`
-8. For `GET` with `Accept: application/react.component`, render either a full router tree or a parent-relative diff tree and stream it with `ReactServerDOM.render_model_value`
-9. If no page route matches and the request is `/`, render the dev route index page when no index page exists
-10. Return `404` for unmatched page routes
+6. In production, serve pre-rendered `_utopia/static/<path>.html` for a document request
+7. Hand the request to the router. For ordinary `GET`, it matches the Router Manifest, runs `before` loaders and streams HTML with `ReactServerDOM.render_html`. For `GET` with `Accept: application/react.component`, it answers a `full` or `patch` response and streams it with `ReactServerDOM.render_model_value`
+8. If no page route matches and the request is `/` in dev mode, render the dev route index page when no index page exists
+9. Return `404` for unmatched page routes, with the not-found page (`not-found.*`, or the text `Route not found`) inside the root layout
+10. Redirect a path that ends with a slash with `308`
 
 **Target request handling (RSC)**:
 - **GET** (no RSC header): stream HTML with `ReactServerDOM.render_html`
-- **GET** with `Accept: application/react.component`: stream either a full-tree or diff payload with `ReactServerDOM.render_model_value`
+- **GET** with `Accept: application/react.component`: stream a `full` or `patch` router response with `ReactServerDOM.render_model_value`
 - **/api/**: route to API middleware/handler chain before server-action and page routing
 - **POST** (non-API): decode action arguments, resolve `FunctionReferences`, and stream `application/react.action`
 - **GET /dist/\***: serve bundled JS assets from esbuild output
@@ -645,9 +647,7 @@ Generated runtime renders compiled native page/layout/API modules through `_utop
 
 ### Caching (implemented)
 
-The server uses an mtime-based page cache. Each cache entry stores `(mtime, rendered_element)`. On request, a `stat()` call checks whether the source file changed. If mtime matches, the cached React element is reused. Cache keys combine `source_file + route + params` so the same file can be cached separately for different param values.
-
-If a source file disappears between requests, the server renders without caching (graceful degradation).
+The server keeps no page cache. The router client keeps none either (`pageCacheCapacity` is 0), so back and forward fetch the page from the server. Static pages are pre-rendered by `utopia export` and served from `_utopia/static/` in production.
 
 ### Asset serving (implemented)
 

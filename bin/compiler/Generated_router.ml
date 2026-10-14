@@ -111,6 +111,13 @@ let route_expression ~name ~entry ~path =
   Printf.sprintf "Router.route %s %s ~path:%S" name (page_attachments entry)
     path
 
+(* The router route ids of one entry: an optional catch-all has two. *)
+let route_ids (entry : Routes.route_entry) =
+  let name = route_name entry in
+  match List.rev (Routes.directory_segments entry.source_file) with
+  | Param (_, Optional_catch_all) :: _ -> [ name ^ "_empty"; name ]
+  | _ -> [ name ]
+
 let route_expressions ~owner_segments (entry : Routes.route_entry) =
   let segments = Routes.directory_segments entry.source_file in
   let relative = drop (List.length owner_segments) segments in
@@ -144,7 +151,7 @@ let rec emit_nodes buffer ~owner_segments nodes =
           emit_nodes buffer ~owner_segments:layout.segments children;
           Buffer.add_string buffer "];\n")
 
-let generate_manifest entries ~not_found_file =
+let generate_manifest entries =
   let root, top = build_tree entries in
   let buffer = Buffer.create 1024 in
   let attachment label = function
@@ -153,9 +160,11 @@ let generate_manifest entries ~not_found_file =
     | None -> ""
   in
   Printf.bprintf buffer
-    "Router.make ~basePath:\"/\" ~error:%s.App_error%s%s\n[\n" pages_module
+    "Router.make ~basePath:\"/\" ~error:%s.App_error%s ~notFound:%s.Not_found\n\
+     [\n"
+    pages_module
     (attachment "layout" (Option.map layout_name root))
-    (attachment "notFound" (Option.map (fun _ -> "Not_found") not_found_file));
+    pages_module;
   emit_nodes buffer ~owner_segments:[] top;
   Buffer.add_string buffer "]\n";
   Buffer.contents buffer
@@ -203,16 +212,22 @@ let app_error_adapter =
 end
 |}
 
-let not_found_adapter source_file =
-  let module_name = Names.compiled_page_module_name_of_source source_file in
-  Printf.sprintf
-    {|module Not_found = struct
+let not_found_adapter = function
+  | Some source_file ->
+      let module_name = Names.compiled_page_module_name_of_source source_file in
+      Printf.sprintf
+        {|module Not_found = struct
   let[@react.component] make ~error:_ () =
     Utopia_rsc.wrap_raw_inner_html_element
       (%s.make (%s.makeProps ()))
 end
 |}
-    module_name module_name
+        module_name module_name
+  | None ->
+      {|module Not_found = struct
+  let[@react.component] make ~error:_ () = React.string "Route not found"
+end
+|}
 
 let page_body (entry : Routes.route_entry) =
   let module_name =
@@ -261,6 +276,46 @@ end
 %s|}
     name labels before (page_body entry) loader
 
+let expression_to_string expression =
+  Format.asprintf "%a" Ppxlib.Pprintast.expression expression
+
+(* Page metadata by router route id. The document function uses it because
+   decision 3 keeps utopia's own [<head>] rendering. *)
+let page_metadata_entries (entry : Routes.route_entry) =
+  let metadata =
+    match (entry.kind, entry.markdown_frontmatter) with
+    | Code_page, _ when entry.has_metadata ->
+        Some
+          (Names.compiled_page_module_name_of_source entry.source_file
+          ^ ".metadata")
+    | Markdown_page, Some _ ->
+        let frontmatter =
+          Generated_routes.expr_of_option
+            Generated_routes.expr_of_frontmatter_object
+            entry.markdown_frontmatter
+        in
+        Some
+          (Printf.sprintf
+             "(fun _ -> Utopia_server.metadata_of_markdown \
+              (Utopia_markdown.page_metadata_of_frontmatter (%s)))"
+             (expression_to_string frontmatter))
+    | _ -> None
+  in
+  match metadata with
+  | None -> []
+  | Some metadata ->
+      route_ids entry
+      |> List.map (fun name -> Printf.sprintf "    (%S, %s);" name metadata)
+
+let page_metadata_table entries =
+  Printf.sprintf
+    "let page_metadata : (string * ((string * string) list -> \
+     Utopia_types.metadata)) list =\n\
+    \  [\n\
+     %s\n\
+    \  ]\n"
+    (entries |> List.concat_map page_metadata_entries |> String.concat "\n")
+
 let generate_pages entries ~not_found_file =
   let sections =
     [
@@ -268,7 +323,8 @@ let generate_pages entries ~not_found_file =
     ]
     @ [ app_error_adapter ]
     @ List.map layout_adapter (layouts_of_entries entries)
-    @ Option.to_list (Option.map not_found_adapter not_found_file)
+    @ [ not_found_adapter not_found_file ]
     @ List.map page_adapter entries
+    @ [ page_metadata_table entries ]
   in
   String.concat "\n" sections

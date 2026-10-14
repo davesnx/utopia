@@ -35,8 +35,8 @@ let[@react.component] make ~before:_ () =
                    <Utopia.Router.Link
                      key=summary.slug
                      to_=summary.route
-                     className="js-route-link block border-b border-[#e4e2db] \
-                                py-4 text-left hover:bg-[#f1f0ec]">
+                     className="block border-b border-[#e4e2db] py-4 text-left \
+                                hover:bg-[#f1f0ec]">
                      <span
                        className="block text-[17px] font-medium \
                                   tracking-[-0.02em] text-[#1d1d1f]">

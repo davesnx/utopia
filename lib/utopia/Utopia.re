@@ -1,9 +1,6 @@
 open! Melange_json.Primitives;
 
-let make = Utopia_router.make;
 let callServer = Utopia_call_server.callServer;
-let currentUrl = Utopia_router.currentUrl;
-let browserPath = Utopia_router.browserPath;
 
 module Route = {
   type t = Utopia_route.t;
@@ -48,19 +45,77 @@ module Route = {
   let of_json = Utopia_route.of_json;
 };
 
-type navigation_history = Utopia_router.navigation_history = | Push | Replace;
+type navigation_history =
+  | Push
+  | Replace;
 
 type navigation_freshness =
-  Utopia_router.navigation_freshness = | Use_cache | Revalidate;
+  | Use_cache
+  | Revalidate;
 
-let navigation_history_to_json = Utopia_router.navigation_history_to_json;
-let navigation_history_of_json = Utopia_router.navigation_history_of_json;
-let navigation_history_to_rsc = Utopia_router.navigation_history_to_rsc;
-let navigation_history_of_rsc = Utopia_router.navigation_history_of_rsc;
-let navigation_freshness_to_rsc = Utopia_router.navigation_freshness_to_rsc;
-let navigation_freshness_of_rsc = Utopia_router.navigation_freshness_of_rsc;
-let navigation_freshness_to_json = Utopia_router.navigation_freshness_to_json;
-let navigation_freshness_of_json = Utopia_router.navigation_freshness_of_json;
+let navigation_history_to_rsc = history =>
+  RSC.Primitives.string_to_rsc(
+    switch (history) {
+    | Push => "Push"
+    | Replace => "Replace"
+    },
+  );
+
+let navigation_history_of_rsc = rsc =>
+  switch (RSC.Primitives.string_of_rsc(rsc)) {
+  | "Push" => Push
+  | "Replace" => Replace
+  | s => RSC.of_rsc_msg_unexpected_variant(s)
+  };
+
+let navigation_freshness_to_rsc = freshness =>
+  RSC.Primitives.string_to_rsc(
+    switch (freshness) {
+    | Use_cache => "Use_cache"
+    | Revalidate => "Revalidate"
+    },
+  );
+
+let navigation_freshness_of_rsc = rsc =>
+  switch (RSC.Primitives.string_of_rsc(rsc)) {
+  | "Use_cache" => Use_cache
+  | "Revalidate" => Revalidate
+  | s => RSC.of_rsc_msg_unexpected_variant(s)
+  };
+
+let navigation_history_to_json = history =>
+  switch (history) {
+  | Push => string_to_json("Push")
+  | Replace => string_to_json("Replace")
+  };
+
+let navigation_history_of_json = json =>
+  switch (string_of_json(json)) {
+  | "Push" => Push
+  | "Replace" => Replace
+  | _ => Push
+  };
+
+let navigation_freshness_to_json = freshness =>
+  switch (freshness) {
+  | Use_cache => string_to_json("Use_cache")
+  | Revalidate => string_to_json("Revalidate")
+  };
+
+let navigation_freshness_of_json = json =>
+  switch (string_of_json(json)) {
+  | "Use_cache" => Use_cache
+  | "Revalidate" => Revalidate
+  | _ => Use_cache
+  };
+
+let routerHistory =
+  fun
+  | Push => RouterRuntime.Navigation.Push
+  | Replace => RouterRuntime.Navigation.Replace;
+
+let destinationOfRoute = route =>
+  RouterRuntime.destination(~path=Route.href(route));
 
 type router = {
   path: string,
@@ -75,20 +130,27 @@ type router = {
 };
 
 let useRouter = () => {
-  let router = Utopia_router.useRouter();
+  let (navigate, _status) = RouterReact.useNavigation();
+  let location = RouterReact.useLocation();
   {
-    path: router.path,
-    route: router.route,
-    navigate: router.navigate,
+    path: location.pathname ++ location.search,
+    route:
+      Utopia_route.of_href(
+        location.pathname ++ location.search ++ location.hash,
+      ),
+    navigate: (~history=Push, ~freshness=Use_cache, route) =>
+      ignore(
+        navigate(
+          ~history=routerHistory(history),
+          ~revalidate=freshness == Revalidate,
+          destinationOfRoute(route),
+        ),
+      ),
   };
 };
 
 module Router = {
-  let currentUrl = Utopia_router.currentUrl;
-  let browserPath = Utopia_router.browserPath;
   let useRouter = useRouter;
-
-  module Boundary = Utopia_router_route;
 
   module Link = {
     [@react.client.component]
@@ -97,15 +159,25 @@ module Router = {
           ~to_: Route.t,
           ~history: navigation_history=Push,
           ~className: option(string)=?,
+          ~id: option(string)=?,
+          ~title: option(string)=?,
+          ~rel: option(string)=?,
+          ~ariaLabel: option(string)=?,
           ~children: React.element,
         ) =>
-      <Utopia_router_link to_ history ?className>
-        children
-      </Utopia_router_link>;
+      RouterReact.link(
+        ~destination=destinationOfRoute(to_),
+        ~history=routerHistory(history),
+        ~children,
+        ~className?,
+        ~id?,
+        ~title?,
+        ~rel?,
+        ~ariaLabel?,
+        (),
+      );
   };
 };
-
-module PassThroughLayout = Utopia_router.PassThroughLayout;
 
 module Metadata = {
   type t = Utopia_types.metadata;

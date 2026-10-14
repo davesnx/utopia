@@ -95,18 +95,6 @@ module Generated_api_route = struct
     { route; matcher; params; middlewares; source_file; handler }
 end
 
-type generated_not_found = {
-  render : unit -> React.element;
-  layout_renderers : (React.element -> React.element) list;
-  router_shell : string -> React.element;
-  router_tree : unit -> React.element;
-}
-
-module Generated_not_found = struct
-  let make ~render ~layout_renderers ~router_shell ~router_tree () =
-    { render; layout_renderers; router_shell; router_tree }
-end
-
 type generated_not_found_registry = {
   not_found_layouts : string list;
   not_found_render : unit -> React.element;
@@ -336,26 +324,6 @@ let resolve_generated_api (registry : generated_registry)
 let generated_api_routes (module Routes : Generated_routes_server)
     (registry : generated_registry) =
   resolve_generated_api registry (Routes.Api.get_all ())
-
-let resolve_generated_not_found (registry : generated_registry) ~layouts ~render
-    () =
-  let layouts = resolve_generated_layout_infos registry layouts in
-  let router =
-    Utopia_route_builder.build_router ~matcher:"" ~make_page:render ~layouts
-  in
-  Generated_not_found.make ~render
-    ~layout_renderers:(generated_layout_renderers layouts)
-    ~router_shell:router.Utopia_route_builder.shell
-    ~router_tree:router.Utopia_route_builder.tree ()
-
-let generated_not_found (registry : generated_registry)
-    (not_found : generated_not_found_registry option) =
-  match not_found with
-  | None -> None
-  | Some value ->
-      Some
-        (resolve_generated_not_found registry ~layouts:value.not_found_layouts
-           ~render:value.not_found_render ())
 
 type route_entry = {
   route : string;
@@ -635,85 +603,6 @@ let render_route_document route_entry request_target params =
       Utopia_html.html_page ~title ~meta ~body:(render_shell request_target)
   | None -> render_route_element route_entry params
 
-let take_segments count segments =
-  let rec loop remaining acc rest =
-    if remaining <= 0 then List.rev acc
-    else
-      match rest with
-      | [] -> List.rev acc
-      | segment :: tail -> loop (remaining - 1) (segment :: acc) tail
-  in
-  loop count [] segments
-
-let diff_parent_route (route_entry : route_entry) current_path request_target =
-  let target_segments = Utopia_route_match.path_segments request_target in
-  let current_segments = Utopia_route_match.path_segments current_path in
-  let shared_segments =
-    Utopia_route_match.common_prefix_length current_segments target_segments
-    |> min (List.length route_entry.segments)
-  in
-  Utopia_route_match.route_definition_of_segments
-    (take_segments shared_segments route_entry.segments)
-
-let route_navigation_model (route_entry : route_entry) request rendered_element
-    =
-  match (route_entry.router_tree, route_entry.router_subtree) with
-  | Some render_tree, Some render_subtree -> (
-      let full_tree () = render_tree () |> Utopia_rsc.normalize_model_element in
-      match Dream.header request "X-Utopia-Current-Path" with
-      | Some current_path -> (
-          let request_target =
-            Dream.target request |> Utopia_route_match.strip_query_and_hash
-          in
-          let current_path =
-            Utopia_route_match.strip_query_and_hash current_path
-          in
-          if current_path = request_target then
-            React.Model.List
-              [
-                React.Model.Json (`String "full");
-                React.Model.Json (`String "");
-                React.Model.Element (full_tree ());
-              ]
-          else
-            let parent_route =
-              diff_parent_route route_entry current_path request_target
-            in
-            match render_subtree parent_route with
-            | Some subtree ->
-                React.Model.List
-                  [
-                    React.Model.Json (`String "diff");
-                    React.Model.Json (`String parent_route);
-                    React.Model.Element
-                      (Utopia_rsc.normalize_model_element subtree);
-                  ]
-            | None ->
-                React.Model.List
-                  [
-                    React.Model.Json (`String "full");
-                    React.Model.Json (`String "");
-                    React.Model.Element (full_tree ());
-                  ])
-      | None ->
-          React.Model.List
-            [
-              React.Model.Json (`String "full");
-              React.Model.Json (`String "");
-              React.Model.Element (full_tree ());
-            ])
-  | _ ->
-      React.Model.Element (Utopia_rsc.normalize_model_element rendered_element)
-
-let find_match (routes : route_entry list) path_segments =
-  routes
-  |> List.find_map (fun (route : route_entry) ->
-      match
-        Utopia_route_match.match_segments route.segments path_segments []
-      with
-      | None -> None
-      | Some params -> Some (route, params))
-
 let rebuild_markdown_registry (routes : route_entry list) =
   markdown_registry :=
     routes
@@ -777,46 +666,6 @@ let render_index (routes : route_entry list) =
       <main>
         <h1>(React.string "Routes")</h1> (React.createElement "ul" [] links)
       </main>
-
-let stream_html ?(status = `OK) ~dev_mode element =
-  let element = Utopia_rsc.normalize_model_element element in
-  Dream.stream ~status
-    ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
-    (fun stream ->
-      let open Lwt.Syntax in
-      let* html, subscribe =
-        ReactServerDOM.render_html
-          ~bootstrapModules:
-            (Utopia_assets.available_bootstrap_module_paths ~dev_mode ())
-          element
-      in
-      let* () = Dream.write stream html in
-      let* () = Dream.flush stream in
-      let* () =
-        subscribe (fun chunk ->
-            let* () = Dream.write stream chunk in
-            Dream.flush stream)
-      in
-      Dream.flush stream)
-
-let stream_model ~location model =
-  Dream.stream
-    ~headers:
-      [
-        ("Content-Type", "application/react.component");
-        ("X-Content-Type-Options", "nosniff");
-        ("X-Location", location);
-      ]
-    (fun stream ->
-      let open Lwt.Syntax in
-      let* () =
-        ReactServerDOM.render_model_value
-          ~subscribe:(fun chunk ->
-            let* () = Dream.write stream chunk in
-            Dream.flush stream)
-          model
-      in
-      Dream.flush stream)
 
 let action_id_header = "X-Action-ID"
 let legacy_action_id_header = "ACTION_ID"
@@ -1011,36 +860,34 @@ let route_api_request (api_routes : api_route_entry list) request =
           api_error_response ~status:`Internal_Server_Error
             ~error:"Internal API error" ~code:"api_internal_error" request)
 
-let accepts_react_component request =
-  match Dream.header request "Accept" with
-  | Some value ->
-      let needle = "application/react.component" in
-      let needle_len = String.length needle in
-      let value_len = String.length value in
-      let rec loop index =
-        if index + needle_len > value_len then false
-        else if String.sub value index needle_len = needle then true
-        else loop (index + 1)
-      in
-      loop 0
-  | None -> false
+(* [<title>] and [<meta>] come from the Page metadata of the matched route;
+   the router metadata element goes in [~head]. *)
+let router_document ~page_metadata
+    (full : (React.element, 'error) RouterServer.ServerEngine.full) ~head
+    children =
+  let pathname = fst (RouterServer.Path.splitLocation full.canonical_url) in
+  let title, meta =
+    match full.resolved.status with
+    | RouterRuntime.Status.NotFound -> ("Not Found", empty_metadata)
+    | _ ->
+        let meta =
+          match List.rev full.matches with
+          | { RouterRuntime.Navigation.routeId; parameters } :: _ -> (
+              match List.assoc_opt routeId page_metadata with
+              | Some metadata -> metadata parameters
+              | None -> empty_metadata)
+          | [] -> empty_metadata
+        in
+        (Option.value meta.title ~default:pathname, meta)
+  in
+  Utopia_html.html_page_with_head ~head ~title ~meta ~body:children
 
-let render_not_found_document (nf : generated_not_found) request_target =
-  Utopia_html.html_page ~title:"Not Found" ~meta:empty_metadata
-    ~body:(nf.router_shell request_target)
+let static_html ~dev_mode request target =
+  if dev_mode || Utopia_router_dream.accepts_react_component request then None
+  else Utopia_assets.read_static_html target
 
-let not_found_navigation_model (nf : generated_not_found) =
-  let tree = nf.router_tree () |> Utopia_rsc.normalize_model_element in
-  React.Model.List
-    [
-      React.Model.Json (`String "full");
-      React.Model.Json (`String "");
-      React.Model.Element tree;
-    ]
-
-let route_request (routes : route_entry list)
-    (api_routes : api_route_entry list) index_html ~lookup_server_function
-    ~not_found ~dev_mode request =
+let route_request (api_routes : api_route_entry list) ~has_root_page index_html
+    ~router ~page_metadata ~lookup_server_function ~dev_mode request =
   let target = Dream.target request |> Utopia_route_match.normalize_target in
   (* Dev event endpoints — only in dev mode *)
   if dev_mode && target = "_utopia/dev-events" then
@@ -1054,60 +901,23 @@ let route_request (routes : route_entry list)
     || List.mem target (Utopia_assets.available_direct_asset_paths ())
   then Utopia_assets.serve_asset target
   else if is_api_target target then route_api_request api_routes request
+  else if Dream.method_ request = `POST then
+    handle_server_function_request ~lookup_server_function request
   else
-    let segments = Utopia_route_match.target_segments target in
-    if Dream.method_ request = `POST then
-      handle_server_function_request ~lookup_server_function request
-    else
-      (* Wrap page rendering with request context so server components
-         can access the Dream request via Request_context *)
-      Utopia_request_context.with_render_context request (fun () ->
-          match find_match routes segments with
-          | Some (route_entry, params) ->
-              if accepts_react_component request then
-                stream_model ~location:(Dream.target request)
-                  (match
-                     (route_entry.router_tree, route_entry.router_subtree)
-                   with
-                  | Some _, Some _ ->
-                      route_navigation_model route_entry request React.null
-                  | _ ->
-                      let rendered_element =
-                        render_route_document route_entry (Dream.target request)
-                          params
-                      in
-                      route_navigation_model route_entry request
-                        rendered_element)
-              else if (not dev_mode) && route_entry.static then
-                match Utopia_assets.read_static_html target with
-                | Some html -> Dream.html html
-                | None ->
-                    stream_html ~dev_mode
-                      (render_route_document route_entry (Dream.target request)
-                         params)
-              else
-                stream_html ~dev_mode
-                  (render_route_document route_entry (Dream.target request)
-                     params)
-          | None ->
-              let serve_not_found () =
-                match not_found with
-                | Some nf ->
-                    if accepts_react_component request then
-                      stream_model ~location:(Dream.target request)
-                        (not_found_navigation_model nf)
-                    else
-                      stream_html ~status:`Not_Found ~dev_mode
-                        (render_not_found_document nf (Dream.target request))
-                | None -> Dream.respond ~status:`Not_Found "Route not found"
-              in
-              if dev_mode && segments = [] then
-                if accepts_react_component request then
-                  stream_model ~location:(Dream.target request)
-                    (React.Model.Element
-                       (Utopia_rsc.normalize_model_element index_html))
-                else stream_html ~dev_mode index_html
-              else serve_not_found ())
+    match static_html ~dev_mode request target with
+    | Some html -> Dream.html html
+    | None ->
+        if
+          dev_mode && target = "" && (not has_root_page)
+          && not (Utopia_router_dream.accepts_react_component request)
+        then
+          Utopia_router_dream.stream_html ~code:200
+            ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
+            ~dev_mode index_html
+        else
+          Utopia_router_dream.handler ~router ~dev_mode
+            ~document:(router_document ~page_metadata)
+            request
 
 let max_port = 65535
 let valid_port port = port >= 1 && port <= max_port
@@ -1139,8 +949,8 @@ let rec run_with_port_fallback ~interface ~port pipeline =
     run_with_port_fallback ~interface ~port:next_port pipeline
 
 let start_runtime_routes (routes : route_entry list)
-    (api_routes : api_route_entry list) ~lookup_server_function ~not_found
-    ~dev_mode =
+    (api_routes : api_route_entry list) ~router ~page_metadata
+    ~lookup_server_function ~dev_mode =
   Utopia_html.server_dev_mode := dev_mode;
   Printexc.record_backtrace true;
   Logs.set_level (Some Info);
@@ -1148,9 +958,12 @@ let start_runtime_routes (routes : route_entry list)
   rebuild_markdown_registry routes;
   let index_html = render_index routes in
   let enable_logging = Sys.getenv_opt "NO_LOG" = None in
+  let has_root_page =
+    List.exists (fun (r : route_entry) -> r.route = "") routes
+  in
   let handler =
-    route_request routes api_routes index_html ~lookup_server_function
-      ~not_found ~dev_mode
+    route_request api_routes ~has_root_page index_html ~router ~page_metadata
+      ~lookup_server_function ~dev_mode
   in
   let pipeline = if enable_logging then Dream.logger @@ handler else handler in
   run_with_port_fallback ~interface:(host_from_env ()) ~port:(port_from_env ())
@@ -1198,31 +1011,31 @@ let ssg_generated (generated_routes : generated_route list) =
       Utopia_ssg.run ~static_pages ~render:(ssg_render_element routes)
 
 let start_generated ~(pages : generated_route list)
-    ~(api_routes : generated_api_route list) ~lookup_server_function
-    ?(not_found : generated_not_found option = None) ?(dev_mode = false) () =
+    ~(api_routes : generated_api_route list) ~router ~page_metadata
+    ~lookup_server_function ?(dev_mode = false) () =
   match
     ( runtime_routes_of_generated_routes pages,
       runtime_api_routes_of_generated_routes api_routes )
   with
   | Ok routes, Ok api_routes ->
-      start_runtime_routes routes api_routes ~lookup_server_function ~not_found
-        ~dev_mode
+      start_runtime_routes routes api_routes ~router ~page_metadata
+        ~lookup_server_function ~dev_mode
   | Error message, _ | _, Error message ->
       Printf.eprintf "Error: %s\n%!" message;
       exit 1
 
 let run_generated_cli ~(pages : generated_route list)
-    ~(api_routes : generated_api_route list) ~lookup_server_function
-    ?(not_found : generated_not_found option = None) () =
+    ~(api_routes : generated_api_route list) ~router ~page_metadata
+    ~lookup_server_function () =
   let argv = Array.to_list Sys.argv in
   if List.mem "--ssg" argv then ssg_generated pages
   else
     let dev_mode = List.mem "--dev" argv in
-    start_generated ~pages ~api_routes ~lookup_server_function ~not_found
-      ~dev_mode ()
+    start_generated ~pages ~api_routes ~router ~page_metadata
+      ~lookup_server_function ~dev_mode ()
 
 let run_generated_routes_server_cli (module Routes : Generated_routes_server)
-    ~lookup_server_function () =
+    ~router ~page_metadata ~lookup_server_function () =
   let registry =
     Generated_registry.make ~page_renders:Routes.page_renders
       ~page_metadata:Routes.page_metadata ~page_paths:Routes.page_paths
@@ -1231,5 +1044,5 @@ let run_generated_routes_server_cli (module Routes : Generated_routes_server)
   in
   let pages = generated_pages (module Routes) registry in
   let api_routes = generated_api_routes (module Routes) registry in
-  let not_found = generated_not_found registry Routes.not_found_page in
-  run_generated_cli ~pages ~api_routes ~lookup_server_function ~not_found ()
+  run_generated_cli ~pages ~api_routes ~router ~page_metadata
+    ~lookup_server_function ()
