@@ -3,8 +3,8 @@
 
     SSG is decoupled from the server's rendering pipeline via a [render_fn]
     callback. The server provides the callback that produces a [React.element]
-    for each task; this module handles normalization, HTML streaming,
-    parallelization, and file output. *)
+    for each task; this module handles HTML streaming, parallelization, and file
+    output. *)
 
 open Utopia_types
 
@@ -26,10 +26,10 @@ type ssg_task = {
 }
 (** A single SSG render task with output path and display info. *)
 
-type render_fn = ssg_task -> React.element
-(** Callback producing a React element for a given SSG task. The element is
-    subsequently normalized via {!Utopia_rsc.normalize_model_element} and
-    streamed to HTML by [ReactServerDOM.render_html]. *)
+type render_fn = ssg_task -> React.element Lwt.t
+(** Callback producing the HTML document element for a given SSG task. It is
+    streamed to HTML by [ReactServerDOM.render_html]. A failed promise aborts
+    the task's worker. *)
 
 val ensure_directory : string -> unit
 (** Recursively create directories for a path. *)

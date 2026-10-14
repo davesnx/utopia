@@ -274,3 +274,9 @@ router.navigate(
   router.route,
 );
 ```
+
+## Export
+
+`utopia export` renders each static page through the router, so `Utopia.useRouter` and the other router hooks work in static pages. The exported HTML hydrates with the same client bundle the server serves. A page whose request the router does not answer with status 200 (a redirect, a not-found page or an error page) fails the export.
+
+Client navigation sends a request that only the utopia server can answer. On a host that only serves the exported files, a click on a router link does nothing (checked in headless chromium with a plain static server).

@@ -75,14 +75,17 @@ let respond ~dev_mode (reply : RouterServer.Adapter.reply) =
   | Model { location; model } ->
       stream_model ~code ~headers ~dev_mode ~location model
 
-let server_request request : RouterServer.ServerEngine.request =
-  let pathname, query = Dream.split_target (Dream.target request) in
+let document_request target : RouterServer.ServerEngine.request =
+  let pathname, query = Dream.split_target target in
   let search = if String.equal query "" then "" else "?" ^ query in
+  { pathname; search; hash = ""; kind = Document; navigation = None }
+
+let server_request request : RouterServer.ServerEngine.request =
+  let target = Dream.target request in
+  let document = document_request target in
   if accepts_react_component request then
     {
-      pathname;
-      search;
-      hash = "";
+      document with
       kind = Rsc;
       navigation =
         Some
@@ -92,25 +95,33 @@ let server_request request : RouterServer.ServerEngine.request =
             base_revision = Dream.header request "Router-Base-Revision";
           };
     }
-  else { pathname; search; hash = ""; kind = Document; navigation = None }
+  else document
+
+(* [document] only runs for a full document outcome. *)
+let reply ~router ~document ~target
+    (engine_request : RouterServer.ServerEngine.request) =
+  let open Lwt.Syntax in
+  let* outcome =
+    RouterServer.Server.run router ~diagnosticId:diagnostic_id ~revision
+      engine_request
+  in
+  let document =
+    match outcome with
+    | RouterServer.ServerEngine.Full full -> document full
+    | _ -> fun ~head:_ children -> children
+  in
+  Lwt.return
+    (RouterServer.Adapter.reply router ~target ~pageCacheCapacity:0 ~document
+       ~kind:engine_request.kind outcome)
 
 (* [with_render_context] wraps the whole handler, including the [Dream.stream]
    callbacks created inside it, so loaders and components read the request
-   through [Utopia_request_context]. [document] only runs for a full document
-   outcome. *)
+   through [Utopia_request_context]. *)
 let handler ~router ~dev_mode ~document request =
   Utopia_request_context.with_render_context request (fun () ->
       let open Lwt.Syntax in
-      let engine_request = server_request request in
-      let* outcome =
-        RouterServer.Server.run router ~diagnosticId:diagnostic_id ~revision
-          engine_request
+      let* reply =
+        reply ~router ~document ~target:(Dream.target request)
+          (server_request request)
       in
-      let document =
-        match outcome with
-        | RouterServer.ServerEngine.Full full -> document full
-        | _ -> fun ~head:_ children -> children
-      in
-      RouterServer.Adapter.reply router ~target:(Dream.target request)
-        ~pageCacheCapacity:0 ~document ~kind:engine_request.kind outcome
-      |> respond ~dev_mode)
+      respond ~dev_mode reply)

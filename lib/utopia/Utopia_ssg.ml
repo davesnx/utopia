@@ -19,9 +19,9 @@ type ssg_task = {
   display : string;
 }
 
-type render_fn = ssg_task -> React.element
-(** Callback producing a React element for a given SSG task. The server provides
-    this to decouple SSG from the rendering pipeline. *)
+type render_fn = ssg_task -> React.element Lwt.t
+(** Callback producing the HTML document element for a given SSG task. The
+    server provides this to decouple SSG from the rendering pipeline. *)
 
 let ensure_directory path =
   let parts = String.split_on_char '/' path in
@@ -90,10 +90,10 @@ let collect_tasks static_pages =
                 }))
 
 let render_task_to_html ~render task =
-  let element = render task |> Utopia_rsc.normalize_model_element in
   let open Lwt.Syntax in
   Lwt_main.run
-    (let* html, subscribe =
+    (let* element = render task in
+     let* html, subscribe =
        ReactServerDOM.render_html
          ~bootstrapModules:
            (Utopia_assets.available_bootstrap_module_paths ~dev_mode:false ())
@@ -118,15 +118,29 @@ let copy_asset relative_path =
       Printf.printf "  copied %s\n%!" relative
   | None -> ()
 
+(* The bundle is split: the bootstrap module imports chunks and per-module files
+   that sit next to it. Without them the exported page does not hydrate. *)
+let bundle_sibling_paths bootstrap_path =
+  match Utopia_assets.first_existing_asset bootstrap_path with
+  | None -> []
+  | Some file ->
+      Sys.readdir (Filename.dirname file)
+      |> Array.to_list |> List.sort String.compare
+      |> List.map (fun name -> Filename.dirname bootstrap_path ^ "/" ^ name)
+
 let asset_paths () =
   let rec dedupe seen = function
     | [] -> List.rev seen
     | path :: rest when List.mem path seen -> dedupe seen rest
     | path :: rest -> dedupe (path :: seen) rest
   in
+  let bootstrap_paths =
+    Utopia_assets.available_bootstrap_module_paths ~dev_mode:false ()
+  in
   dedupe []
     (Utopia_assets.available_stylesheet_paths ()
-    @ Utopia_assets.available_bootstrap_module_paths ~dev_mode:false ())
+    @ bootstrap_paths
+    @ List.concat_map bundle_sibling_paths bootstrap_paths)
 
 let copy_assets () = asset_paths () |> List.iter copy_asset
 let ssg_max_workers = 8
@@ -161,16 +175,21 @@ let run_tasks_parallel ~render tasks =
       try Unix.waitpid [] pid
       with Unix.Unix_error (Unix.EINTR, _, _) -> wait_for pid
     in
+    let worker_failed = ref false in
     Array.iter
       (fun pid ->
         match wait_for pid with
         | _, Unix.WEXITED 0 -> ()
         | _, Unix.WEXITED code ->
+            worker_failed := true;
             Printf.eprintf "SSG worker exited with code %d\n%!" code
         | _, Unix.WSIGNALED signal ->
+            worker_failed := true;
             Printf.eprintf "SSG worker killed by signal %d\n%!" signal
         | _, Unix.WSTOPPED _ -> ())
-      child_pids
+      child_pids;
+    (* A missing page must fail the export, not leave a site with holes. *)
+    if !worker_failed then exit 1
 
 let run ~static_pages ~render =
   if static_pages = [] then (

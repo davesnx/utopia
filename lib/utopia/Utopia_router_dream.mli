@@ -11,6 +11,23 @@ val stream_html :
   Dream.response Lwt.t
 (** Stream a document element with the bootstrap modules. *)
 
+val document_request : string -> RouterServer.ServerEngine.request
+(** The router request for a document [GET] of a request target. *)
+
+val reply :
+  router:(React.element, 'error) RouterServer.Server.t ->
+  document:
+    ((React.element, 'error) RouterServer.ServerEngine.full ->
+    head:React.element ->
+    React.element ->
+    React.element) ->
+  target:string ->
+  RouterServer.ServerEngine.request ->
+  RouterServer.Adapter.reply Lwt.t
+(** Run the router on a request and map the outcome to a reply. [document]
+    builds the HTML document of a full response from the matched route. Shared
+    by the Dream handler and SSG. *)
+
 val handler :
   router:(React.element, 'error) RouterServer.Server.t ->
   dev_mode:bool ->

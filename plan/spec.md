@@ -449,7 +449,7 @@ Dynamic static pages must also export:
 val static_paths : unit -> (string * string) list list
 ```
 
-Static output is produced by running the generated `server_main.exe --ssg` executable or the generated dune alias `@_utopia/ssg`. The SSG pass renders HTML into `_utopia/static/` and copies bootstrap/stylesheet assets when present.
+Static output is produced by running the generated `server_main.exe --ssg` executable or the generated dune alias `@_utopia/ssg`. The SSG pass renders each static page through the router, as a document `GET` request, with the document the server builds, so the HTML is the same as the server's and hydrates with the router client. It writes the HTML into `_utopia/static/` and copies the stylesheet and the client bundle (the bootstrap module and the chunks next to it) when present. A page whose request the router does not answer with status 200 (redirect, not found, error) fails the export with a non-zero exit code.
 
 Normal server mode serves pre-rendered static HTML for static routes when files exist and falls back to SSR when static artifacts are missing.
 
@@ -548,7 +548,7 @@ Custom components are provided via:
 ### `export` flow (implemented)
 
 1. Run the full `build` flow
-2. Run generated server executable in `--ssg` mode to render static pages
+2. Run generated server executable in `--ssg` mode to render static pages (does not build the client bundle: build it first to get hydration)
 3. Emit export report (route count, generated files, static output dir)
 
 ### `dev` flow (implemented)

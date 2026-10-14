@@ -35,7 +35,7 @@ RouterRegistry.ml (router-gen)     ▼
 | `lib/utopia/Utopia.re` | Shared | Public API: `useRouter`, `Router.Link`, `Route`, `Metadata` |
 | `lib/utopia/esbuild.config.mjs` | Client build | Bundles the client entry and the client components of libraries |
 
-`Utopia_router.re`, `Utopia_router_route.re`, `Utopia_router_link.re`, `Utopia_route_builder.mlx` and the `route_entry` code of `Utopia_server.mlx` are the old router. Only `utopia export` (SSG) still uses them. They go with the SSG migration.
+`Utopia_router.re`, `Utopia_router_route.re`, `Utopia_router_link.re`, `Utopia_route_builder.mlx` and the `route_entry` code of `Utopia_server.mlx` are the old router. No request path and no export uses them. Generated `Routes_server` still references them through the page descriptors. They go in the deletion phase.
 
 ## Route Discovery and Code Generation
 
@@ -65,7 +65,7 @@ Adapters between app files and the manifest. The router calls an adapter with ev
 
 ### Generated `Routes.ml`, `Routes_client.ml`, `Routes_server.ml`
 
-`Routes_client` keeps the typed route builders (`Routes.About.route`, `Routes.of_route`). They build `Utopia.Route.t` values. `Routes_server` and the page and layout registries are used by SSG, API routes and the dev route index. Page requests do not use them.
+`Routes_client` keeps the typed route builders (`Routes.About.route`, `Routes.of_route`). They build `Utopia.Route.t` values. `Routes_server` and the page and layout registries are used by SSG (to list the static pages and their `paths`), API routes and the dev route index. Page requests do not use them.
 
 ## Server-Side Request Handling
 

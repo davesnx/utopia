@@ -365,13 +365,6 @@ type markdown_registry_entry = {
 
 let markdown_registry : markdown_registry_entry list ref = ref []
 
-type cache_entry = { mtime : float; element : React.element }
-
-let page_cache : (string, cache_entry) Hashtbl.t = Hashtbl.create 64
-
-let file_mtime file =
-  try Some (Unix.stat file).Unix.st_mtime with Unix.Unix_error _ -> None
-
 let compare_route_specificity (left : route_entry) (right : route_entry) =
   Utopia_route_match.compare_specificity left.segments right.segments
 
@@ -458,150 +451,6 @@ let runtime_api_routes_of_generated_routes
        (Ok [])
   |> Result.map (fun routes ->
       List.rev routes |> List.sort compare_api_route_specificity)
-
-let render_param_value = function
-  | One value -> value
-  | Many values -> String.concat "/" values
-
-let render_params params =
-  if params = [] then []
-  else
-    [
-      <section>
-        <h2>(React.string "Params")</h2>
-        (React.createElement "ul" []
-           (params
-           |> List.map (fun (name, value) ->
-               <li>
-                 <code>(React.string name)</code>
-                 (React.string (" = " ^ render_param_value value))
-               </li>)))
-      </section>;
-    ]
-
-let wrap_with_layouts layouts content =
-  List.fold_right
-    (fun layout acc ->
-      <section>
-        <div>(React.string "Layout: ") <code>(React.string layout)</code></div>
-        acc
-      </section>)
-    layouts content
-
-let render_code_page_fresh route source_file params layouts =
-  let source = Utopia_assets.read_file source_file in
-  let content =
-    React.createElement "main" []
-      ([
-         <h1>(React.string ("/" ^ route))</h1>;
-         <p>
-           (React.string "Code page from ")
-           <code>(React.string source_file)</code>
-           (React.string ".")
-         </p>;
-       ]
-      @ render_params params
-      @ [ <pre>(React.string source)</pre> ])
-  in
-  Utopia_html.html_page ~title:route ~meta:empty_metadata
-    ~body:(wrap_with_layouts layouts content)
-
-let render_runtime_markdown markdown =
-  markdown.doc |> Lazy.force |> Utopia_markdown.element_of_doc
-
-let make_cache_key source_file route params =
-  let param_str =
-    params
-    |> List.map (fun (name, value) ->
-        Printf.sprintf "%s=%s" name (render_param_value value))
-    |> String.concat "&"
-  in
-  Printf.sprintf "%s|%s|%s" source_file route param_str
-
-let render_cached ~key ~source_file render_fn =
-  let current_mtime = file_mtime source_file in
-  match (Hashtbl.find_opt page_cache key, current_mtime) with
-  | Some cached, Some mtime when Float.equal cached.mtime mtime ->
-      cached.element
-  | _, Some mtime ->
-      let element = render_fn () in
-      Hashtbl.replace page_cache key { mtime; element };
-      element
-  | _, None -> render_fn ()
-
-let render_code_page route source_file params layouts =
-  let key = make_cache_key source_file route params in
-  render_cached ~key ~source_file (fun () ->
-      render_code_page_fresh route source_file params layouts)
-
-let apply_layout_renderers layouts layout_renderers body =
-  if layout_renderers = [] then wrap_with_layouts layouts body
-  else List.fold_right (fun render acc -> render acc) layout_renderers body
-
-let compiled_page_body params render =
-  match render_params params with
-  | [] -> render ()
-  | extra -> React.createElement "div" [] (extra @ [ render () ])
-
-let fallback_title (route_entry : route_entry) =
-  if route_entry.route = "" then "/" else route_entry.route
-
-let flatten_params params =
-  List.map
-    (fun (name, value) ->
-      (name, match value with One s -> s | Many ss -> String.concat "/" ss))
-    params
-
-let resolve_metadata route_entry params =
-  match route_entry.metadata with
-  | Some gen -> gen (flatten_params params)
-  | None -> (
-      match route_entry.markdown with
-      | Some markdown -> metadata_of_markdown markdown.page_metadata
-      | None -> empty_metadata)
-
-let resolve_title_from_meta meta route_entry =
-  match meta.title with Some t -> t | None -> fallback_title route_entry
-
-let render_route_element route_entry params =
-  let meta = resolve_metadata route_entry params in
-  let title = resolve_title_from_meta meta route_entry in
-  match (route_entry.kind, route_entry.render) with
-  | Code_page, Some render ->
-      let body = compiled_page_body params render in
-      let body =
-        apply_layout_renderers route_entry.layouts route_entry.layout_renderers
-          body
-      in
-      Utopia_html.html_page ~title ~meta ~body
-  | Code_page, None ->
-      render_code_page route_entry.route route_entry.source_file params
-        route_entry.layouts
-  | Markdown_page, _ ->
-      let markdown_body =
-        match route_entry.markdown with
-        | Some markdown -> render_runtime_markdown markdown
-        | None ->
-            warn
-              "missing compiled markdown payload; rendering empty markdown body";
-            React.null
-      in
-      let body =
-        React.createElement "main" [] (render_params params @ [ markdown_body ])
-      in
-      let body =
-        apply_layout_renderers route_entry.layouts route_entry.layout_renderers
-          body
-      in
-      Utopia_html.html_page ~title ~meta ~body
-
-let render_route_document route_entry request_target params =
-  match route_entry.router_shell with
-  | Some render_shell ->
-      let meta = resolve_metadata route_entry params in
-      let title = resolve_title_from_meta meta route_entry in
-      Utopia_html.html_page ~title ~meta ~body:(render_shell request_target)
-  | None -> render_route_element route_entry params
 
 let rebuild_markdown_registry (routes : route_entry list) =
   markdown_registry :=
@@ -969,25 +818,22 @@ let start_runtime_routes (routes : route_entry list)
   run_with_port_fallback ~interface:(host_from_env ()) ~port:(port_from_env ())
     pipeline
 
-let ssg_render_element (routes : route_entry list) (task : Utopia_ssg.ssg_task)
-    =
-  match
-    List.find_opt
-      (fun (r : route_entry) ->
-        String.equal r.source_file task.page.Utopia_ssg.source_file
-        && String.equal r.route task.page.Utopia_ssg.route)
-      routes
-  with
-  | None ->
-      failwith
-        (Printf.sprintf "SSG: route entry not found for %s"
-           task.page.Utopia_ssg.source_file)
-  | Some route_entry ->
-      let flat_params =
-        task.substituted_params
-        |> List.map (fun (name, value) -> (name, One value))
-      in
-      render_route_document route_entry task.request_target flat_params
+(* A static file is the whole answer, so a redirect, a not-found page or an
+   error page is a build error, not a page to write. *)
+let ssg_render_element ~router ~page_metadata (task : Utopia_ssg.ssg_task) =
+  let open Lwt.Syntax in
+  let* reply =
+    Utopia_router_dream.reply ~router
+      ~document:(router_document ~page_metadata)
+      ~target:task.request_target
+      (Utopia_router_dream.document_request task.request_target)
+  in
+  match reply with
+  | { status = 200; body = Html element; _ } -> Lwt.return element
+  | { status; _ } ->
+      Lwt.fail_with
+        (Printf.sprintf "SSG: %s answered %d; only 200 pages can be exported"
+           task.request_target status)
 
 let ssg_page_of_route_entry (r : route_entry) : Utopia_ssg.ssg_page =
   {
@@ -998,7 +844,8 @@ let ssg_page_of_route_entry (r : route_entry) : Utopia_ssg.ssg_page =
     paths = r.paths;
   }
 
-let ssg_generated (generated_routes : generated_route list) =
+let ssg_generated ~router ~page_metadata
+    (generated_routes : generated_route list) =
   match runtime_routes_of_generated_routes generated_routes with
   | Error message ->
       Printf.eprintf "SSG Error: %s\n%!" message;
@@ -1008,7 +855,8 @@ let ssg_generated (generated_routes : generated_route list) =
         routes |> List.filter (fun (r : route_entry) -> r.static)
       in
       let static_pages = List.map ssg_page_of_route_entry static_routes in
-      Utopia_ssg.run ~static_pages ~render:(ssg_render_element routes)
+      Utopia_ssg.run ~static_pages
+        ~render:(ssg_render_element ~router ~page_metadata)
 
 let start_generated ~(pages : generated_route list)
     ~(api_routes : generated_api_route list) ~router ~page_metadata
@@ -1028,7 +876,7 @@ let run_generated_cli ~(pages : generated_route list)
     ~(api_routes : generated_api_route list) ~router ~page_metadata
     ~lookup_server_function () =
   let argv = Array.to_list Sys.argv in
-  if List.mem "--ssg" argv then ssg_generated pages
+  if List.mem "--ssg" argv then ssg_generated ~router ~page_metadata pages
   else
     let dev_mode = List.mem "--dev" argv in
     start_generated ~pages ~api_routes ~router ~page_metadata

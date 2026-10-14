@@ -260,6 +260,13 @@ val run_generated_routes_server_cli :
     [RouterRegistry.server]. This is the entry point used by the generated
     [server_main.ml]. *)
 
-val ssg_generated : generated_route list -> unit
-(** SSG entry point: resolve routes, render static pages to [_utopia/static/],
-    and exit. Called by {!run_generated_cli} when [--ssg] is present. *)
+val ssg_generated :
+  router:(React.element, 'error) RouterServer.Server.t ->
+  page_metadata:(string * ((string * string) list -> metadata)) list ->
+  generated_route list ->
+  unit
+(** SSG entry point: resolve routes, render each static page through [router]
+    with the document the server uses, write it to [_utopia/static/], and exit.
+    A page whose request is not answered with status 200 (redirect, not found,
+    error) fails the export. Called by {!run_generated_cli} when [--ssg] is
+    present. *)
