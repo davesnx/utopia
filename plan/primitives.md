@@ -135,7 +135,7 @@ The checked-in `demo/blog/` uses the shared `Utopia_markdown.extract_frontmatter
 The default component type. Rendered on the server using `server-reason-react`. Server components can be async and fetch data directly during rendering (the component IS the loader). They are compiled with the native OCaml toolchain.
 
 ### Client Component
-A module annotated with `[@react.client.component]`. Compiled with **melange** to JavaScript and shipped to the browser. Props crossing the server-client boundary must be serializable via `melange-json` / `melange-json-native`.
+A module annotated with `[@react.client.component]`. Compiled with **melange** to JavaScript and shipped to the browser. Props crossing the server-client boundary must be serializable via `melange-json` / `melange-json-native` and, since the SRR pin with `rsc-native`, via `[@@deriving rsc]` (the client component ppx calls `<type>_to_rsc`). `Utopia.Route.t` and the navigation history and freshness types provide `to_rsc` and `of_rsc`.
 
 Pages are always server components. To create a fully interactive page, a page's `make` function returns a client component directly.
 

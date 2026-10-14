@@ -65,7 +65,8 @@ install:
 
 .PHONY: pin
 pin: ## Pin dependencies
-	opam pin add server-reason-react.dev "https://github.com/ml-in-barcelona/server-reason-react.git#5be562689712124c1f7344c09f9de4ea9582d13a" -y -n
+	opam pin add quickjs 0.5.1 -y -n
+	opam pin add server-reason-react.dev "git+file:///home/me/workplace/ml-in-barcelona/server-reason-react#fix/router-utopia-feedback" -y -n
 	opam pin add ochre.dev "https://github.com/davesnx/ochre.git#01f40b92d856064ddb32998defaf96642ae59776" -y -n
 
 .PHONY: init

@@ -42,6 +42,7 @@ let native_library_libraries generated_utopia_library_name =
     "server-reason-react.fetch";
     "server-reason-react.url_native";
     "server-reason-react.webapi";
+    "server-reason-react.rsc-native";
     "melange-json";
   ]
 
@@ -68,6 +69,7 @@ let melange_preprocess_pps =
     "-melange";
     "melange.ppx";
     "reason-react-ppx";
+    "server-reason-react.rsc.ppx";
     "melange-json.ppx";
   ]
 
@@ -77,6 +79,7 @@ let native_preprocess_pps =
     "-shared-folder-prefix=_utopia/native/";
     "server-reason-react.browser_ppx";
     "server-reason-react.melange_ppx";
+    "server-reason-react.rsc-native.ppx";
     "melange-json-native.ppx";
   ]
 

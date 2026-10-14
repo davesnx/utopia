@@ -27,7 +27,7 @@ let rec html_renderable_element (element : React.element) : React.element =
         {
           key;
           children = html_renderable_element children;
-          fallback = html_renderable_element fallback;
+          fallback = Option.map html_renderable_element fallback;
         }
   | React.Lower_case_element { key; tag; attributes; children } ->
       React.Lower_case_element
@@ -37,7 +37,9 @@ let rec html_renderable_element (element : React.element) : React.element =
           attributes;
           children = List.map html_renderable_element children;
         }
-  | (React.Empty | React.Text _ | React.Static _) as value -> value
+  | ( React.Empty | React.Text _ | React.Int _ | React.Float _ | React.Static _
+    | React.Writer _ ) as value ->
+      value
 
 let should_normalize_client_props import_module =
   match Filename.basename import_module with
@@ -64,7 +66,9 @@ let rec normalize_model_value (model : React.model_value) : React.model_value =
 
 and normalize_model_element (element : React.element) : React.element =
   match element with
-  | React.Empty | React.Text _ | React.Static _ -> element
+  | React.Empty | React.Text _ | React.Int _ | React.Float _ | React.Static _
+  | React.Writer _ ->
+      element
   | React.Fragment children -> React.Fragment (normalize_model_element children)
   | React.List children ->
       React.List (List.map normalize_model_element children)
@@ -98,7 +102,7 @@ and normalize_model_element (element : React.element) : React.element =
         {
           key;
           children = normalize_model_element children;
-          fallback = normalize_model_element fallback;
+          fallback = Option.map normalize_model_element fallback;
         }
   | React.Lower_case_element { key; tag; attributes; children } ->
       React.Lower_case_element
@@ -111,7 +115,9 @@ and normalize_model_element (element : React.element) : React.element =
 
 and wrap_raw_inner_html_element (node : React.element) : React.element =
   match node with
-  | React.Empty | React.Text _ | React.Static _ -> node
+  | React.Empty | React.Text _ | React.Int _ | React.Float _ | React.Static _
+  | React.Writer _ ->
+      node
   | React.Fragment children ->
       React.Fragment (wrap_raw_inner_html_element children)
   | React.List children ->
@@ -137,7 +143,7 @@ and wrap_raw_inner_html_element (node : React.element) : React.element =
         {
           key;
           children = wrap_raw_inner_html_element children;
-          fallback = wrap_raw_inner_html_element fallback;
+          fallback = Option.map wrap_raw_inner_html_element fallback;
         }
   | React.Lower_case_element { key; tag; attributes; children } ->
       React.Lower_case_element

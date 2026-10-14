@@ -922,20 +922,11 @@ let multipart_form_to_form_data multipart_form =
   form_data
 
 let invalid_action_request message = text_response ~status:`Bad_Request message
-
-let decode_action_body body =
-  try Ok (ReactServerDOM.decodeReply body) with
-  | Invalid_argument message | Failure message -> Error message
-  | exn -> Error (Printexc.to_string exn)
+let decode_action_body body = ReactServerDOM.decodeReply body
 
 let decode_action_form multipart_form =
-  try
-    Ok
-      (ReactServerDOM.decodeFormDataReply
-         (multipart_form_to_form_data multipart_form))
-  with
-  | Invalid_argument message | Failure message -> Error message
-  | exn -> Error (Printexc.to_string exn)
+  ReactServerDOM.decodeFormDataReply
+    (multipart_form_to_form_data multipart_form)
 
 let stream_action_response response =
   Dream.stream

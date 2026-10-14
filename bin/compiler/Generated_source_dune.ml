@@ -18,6 +18,7 @@ let source_lib_preprocess_pps =
     "-shared-folder-prefix=lib/";
     "server-reason-react.browser_ppx";
     "server-reason-react.melange_ppx";
+    "server-reason-react.rsc-native.ppx";
     "melange-json-native.ppx";
   ]
 
@@ -27,6 +28,7 @@ let source_page_preprocess_pps =
     "-shared-folder-prefix=";
     "server-reason-react.browser_ppx";
     "server-reason-react.melange_ppx";
+    "server-reason-react.rsc-native.ppx";
     "melange-json-native.ppx";
   ]
 

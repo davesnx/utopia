@@ -16,9 +16,9 @@
   $ PORT=8107 HOST=127.0.0.1 NO_LOG=1 _build/default/demo/app/_utopia/server_main.exe > server.log 2>&1 &
   $ server_pid=$!
   $ curl -s --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:8107/home | rg -o 'output\.css|modulepreload|client_entry_melange\.js'
-  output.css
   modulepreload
   client_entry_melange.js
+  output.css
   output.css
   client_entry_melange.js
   $ curl -i -s --retry 5 --retry-connrefused --retry-delay 1 http://127.0.0.1:8107/output.css | rg "HTTP/1.1 200 OK|Content-Type: text/css; charset=utf-8|rebeccapurple"

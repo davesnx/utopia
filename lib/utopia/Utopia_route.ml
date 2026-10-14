@@ -64,7 +64,7 @@ module Nonempty = struct
 end
 
 type t = { pathname : string; request_path : string; href : string }
-[@@deriving json]
+[@@deriving json, rsc]
 
 let split_once value separator =
   match String.index_opt value separator with

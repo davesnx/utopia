@@ -89,6 +89,36 @@ type navigation_freshness =
   | Use_cache
   | Revalidate;
 
+let navigation_history_to_rsc = history =>
+  RSC.Primitives.string_to_rsc(
+    switch (history) {
+    | Push => "Push"
+    | Replace => "Replace"
+    },
+  );
+
+let navigation_history_of_rsc = rsc =>
+  switch (RSC.Primitives.string_of_rsc(rsc)) {
+  | "Push" => Push
+  | "Replace" => Replace
+  | s => RSC.of_rsc_msg_unexpected_variant(s)
+  };
+
+let navigation_freshness_to_rsc = freshness =>
+  RSC.Primitives.string_to_rsc(
+    switch (freshness) {
+    | Use_cache => "Use_cache"
+    | Revalidate => "Revalidate"
+    },
+  );
+
+let navigation_freshness_of_rsc = rsc =>
+  switch (RSC.Primitives.string_of_rsc(rsc)) {
+  | "Use_cache" => Use_cache
+  | "Revalidate" => Revalidate
+  | s => RSC.of_rsc_msg_unexpected_variant(s)
+  };
+
 let navigation_history_to_json = history =>
   switch (history) {
   | Push => string_to_json("Push")
