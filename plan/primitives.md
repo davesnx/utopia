@@ -78,6 +78,8 @@ A directory name starting with `@` (e.g., `@sidebar`). Ignored for URL path gene
 ### Page Metadata (`Utopia_types.metadata`)
 A record returned by a page's `metadata` function. The server resolves it at request time and renders the corresponding tags in `<head>`. Use `Utopia_types.empty_metadata` as a base and override only the fields you need via functional update (`{ Utopia_types.empty_metadata with title = Some "..." }`). When no metadata function is exported, `<title>` falls back to the route pattern (code pages) or source file path (markdown pages).
 
+Markdown pages derive the same Page Metadata shape from Frontmatter through the Markdown Pipeline. The Markdown Pipeline represents that extracted value as `Utopia_markdown.page_metadata`; the runtime adapts it into `Utopia_types.metadata` before HTML rendering.
+
 Fields:
 - `title : string option` — document `<title>`
 - `description : string option` — `<meta name="description">`
@@ -115,9 +117,15 @@ Extraction semantics:
 - parse failure or non-object root triggers warning + fallback to unchanged markdown body
 - duplicate keys are last-key-wins
 
-Special keys:
-- `title` and `description` are convenience keys for `<head>` metadata only when they are top-level string scalars
-- all other keys are preserved as generic frontmatter metadata
+Page Metadata keys:
+- `title`, `description`, and `canonical` use top-level string scalars
+- `keywords`, `authors`, and `twitter.images` use a string or string list
+- `robots` uses an object with optional `index`, `follow`, and `no_archive` booleans
+- `open_graph` uses an object with optional `title`, `description`, `url`, `site_name`, `locale`, `og_type`, and `images`; each image is either a URL string or an object with required `url` plus optional `alt`, `width`, and `height`
+- `twitter` uses an object with optional `card`, `title`, `description`, `site`, `creator`, and `images`
+- `icons` uses an icon object or list of icon objects with required `href` plus optional `rel`, `sizes`, and `mime_type`; a string is accepted as an icon `href`
+- `verification` uses an object whose string values become provider tokens
+- all keys remain available as generic frontmatter metadata through `Utopia.Markdown.frontmatter ~path`; unrecognized or incorrectly-shaped metadata keys are ignored by Page Metadata derivation
 
 The checked-in `demo/blog/` uses the shared `Utopia_markdown.extract_frontmatter` pipeline in `demo/blog/lib/blog_data.ml` for post metadata/body splitting.
 
@@ -132,7 +140,7 @@ A module annotated with `[@react.client.component]`. Compiled with **melange** t
 Pages are always server components. To create a fully interactive page, a page's `make` function returns a client component directly.
 
 ### Server Function
-A function annotated with `[@react.server.function]`. Executes on the server but can be called from client components. The PPX generates a unique ID, registers the function in a server-side registry, and on the client side creates a proxy via `React_server_dom_esbuild.createServerReference`. Server functions enable progressive enhancement: forms work without JavaScript (POST to the same page), and with JavaScript, the client calls the server function directly and receives an RSC response.
+A function annotated with `[@react.server.function]`. Executes on the server but can be called from client components. The PPX generates a unique ID, registers the function in a server-side registry, and on the client side creates a proxy via `ReactServerDOMEsbuild.createServerReference`. Server functions enable progressive enhancement: forms work without JavaScript (POST to the same page), and with JavaScript, the client calls the server function directly and receives an RSC response.
 
 Server functions can return `Utopia.Route.t` values. Action responses serialize those route values as `{ pathname; request_path; href }`, which lets client code navigate with the typed route object it received instead of reconstructing a string path.
 
@@ -140,10 +148,10 @@ Because Utopia compiles page modules through both native and Melange build paths
 
 Action POST requests use the server-function registry generated into `_utopia/native/FunctionReferences.re`. Utopia accepts `X-Action-ID` as its canonical request header and also recognizes SRR's upstream `ACTION_ID` header for compatibility. Successful POST responses stream `application/react.action` payloads via `ReactServerDOM.create_action_response`.
 
-Client-side direct server-function calls use `React_server_dom_esbuild.encodeReply` to choose the request body format. Ordinary argument lists post as encoded `text/plain` bodies, while `Js.FormData.t` arguments post as multipart form-data so the server can decode them with `ReactServerDOM.decodeFormDataReply`.
+Client-side direct server-function calls use `ReactServerDOMEsbuild.encodeReply` to choose the request body format. Ordinary argument lists post as encoded `text/plain` bodies, while `Js.FormData.t` arguments post as multipart form-data so the server can decode them with `ReactServerDOM.decodeFormDataReply`.
 
 ### RSC Payload (React Flight Protocol)
-A binary stream format produced by server-reason-react's `ReactServerDOM` when rendering server components. Contains the serialized component tree with references to client components (by module ID) rather than their code. The client reads this stream via `React_server_dom_esbuild.createFromFetch` to reconstruct the UI.
+A binary stream format produced by server-reason-react's `ReactServerDOM` when rendering server components. Contains the serialized component tree with references to client components (by module ID) rather than their code. The client reads this stream via `ReactServerDOMEsbuild.createFromFetch` to reconstruct the UI.
 
 ### Client Component Manifest (`bootstrap.js`)
 A generated JavaScript file that maps client component module IDs to `React.lazy(() => import(...))` calls. Populated into `window.__client_manifest_map` at runtime. Generated by `server-reason-react.extract_client_components` scanning Melange output for `// extract-client` markers.
@@ -195,7 +203,7 @@ Generated build mirrors include:
 The compiler injects a small prelude into these mirrored sources so both build paths have `Melange_json.Primitives` in scope and page/layout mirrors can auto-open generated `Lib` aliases consistently.
 
 ### Client Entry (`_utopia/client_entry.re`)
-A generated Reason file compiled via Melange that serves as the browser-side RSC shell. It imports React, ReactDOM, and React_server_dom_esbuild, hydrates the current document, and passes the standalone `Utopia_call_server.callServer` transport into the browser-side RSC runtime. Included in streamed HTML responses via `bootstrapModules` when the client bundle asset exists.
+A generated Reason file compiled via Melange that serves as the browser-side RSC shell. It imports React, ReactDOM, and ReactServerDOMEsbuild (from `server-reason-react.react-server-dom-esbuild`), hydrates the current document, and passes the standalone `Utopia_call_server.callServer` transport into the browser-side RSC runtime. Included in streamed HTML responses via `bootstrapModules` when the client bundle asset exists.
 
 ### Call Server Runtime (`_utopia/Utopia_call_server.re`)
 A generated runtime support module that owns the browser-side server-action transport used by both the initial client entry and client-side RSC navigation. Keeping `callServer` separate from `Utopia_router` prevents the initial client entry from importing the full router runtime just to invoke server actions.
@@ -265,7 +273,7 @@ Dev event channel: types, JSON formatting/parsing, SSE streaming, and publish en
 Route matching primitives shared between compiler, server, and benchmarks: segment parsing, specificity comparison, target normalization, segment matching, and path utilities. Depends only on `Utopia_types`. Extracted from `Utopia_server` to eliminate duplication with `bin/compiler/Generated_routes.ml` and `bin/compiler/Routes.ml`.
 
 ### Generated Project Assets (`lib/utopia/`)
-Static generated-project assets now live directly under `lib/utopia/`: `client_entry.re`, `esbuild.config.mjs`, and `React_server_dom_esbuild.re`. The compiler resolves and copies those files into `_utopia/` when generating a project.
+Static generated-project assets now live directly under `lib/utopia/`: `client_entry.re`, `esbuild.config.mjs`, and `ReactServerDOMEsbuild.re`. The compiler resolves and copies those files into `_utopia/` when generating a project.
 
 The helper module `Utopia_runtime` also lives under `lib/utopia/`, but it is now just an internal module inside the shared `utopia` library rather than a separate library.
 

@@ -2,14 +2,48 @@ let metadata _params =
   Utopia.Metadata.make ~title:"md demo" ~description:"minimal markdown routes."
     ()
 
-type destination = { href : string; label : string }
+type destination = { href : string; label : string; description : string }
 
 let destinations : destination list =
   [
-    { href = "/faq"; label = "faq" };
-    { href = "/progress"; label = "progress" };
-    { href = "/manifest"; label = "manifest" };
+    { href = "/faq"; label = "faq"; description = "common questions" };
+    { href = "/progress"; label = "progress"; description = "build status" };
+    {
+      href = "/manifest";
+      label = "manifest";
+      description = "design principles";
+    };
   ]
+
+let render_frontmatter_value value =
+  let open Utopia_markdown_api in
+  match value with
+  | String s -> React.string s
+  | Number n -> React.string (Printf.sprintf "%.4g" n)
+  | Bool b -> React.string (string_of_bool b)
+  | Null -> React.string "null"
+  | List _ -> React.string "[...]"
+  | Object _ -> React.string "{...}"
+
+let render_frontmatter_preview href =
+  match Utopia_markdown_api.frontmatter ~path:href with
+  | None -> React.null
+  | Some entries ->
+      <dl
+        className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[11px]">
+        (entries
+        |> List.map (fun (key, value) ->
+            React.createElement "div" []
+              [
+                <dt className="text-[rgb(240_240_236_/_0.3)]">
+                  (React.string key)
+                </dt>;
+                <dd className="text-[rgb(240_240_236_/_0.5)]">
+                  (render_frontmatter_value value)
+                </dd>;
+              ])
+        |> Array.of_list |> React.array)
+      </dl>
 
 let[@react.component] make () =
   <section>
@@ -24,15 +58,25 @@ let[@react.component] make () =
       (React.string "minimal demo")
     </h1>
     <p className="mt-4 max-w-xl text-[rgb(240_240_236_/_0.6)]">
-      (React.string "three markdown pages. nothing else.")
+      (React.string
+         "three markdown pages with frontmatter. each card shows the \
+          frontmatter metadata extracted at build time.")
     </p>
-    <nav className="mt-8 grid gap-3 sm:max-w-sm">
+    <nav className="mt-8 grid gap-4 sm:max-w-lg">
       (destinations
       |> List.map (fun destination ->
-          <Button.Link
-            key=destination.href to_=(Utopia_route.of_href destination.href)>
-            destination.label
-          </Button.Link>)
+          <div
+            key=destination.href
+            className="border border-[rgb(240_240_236_/_0.1)] p-4 \
+                       hover:border-[rgb(255_167_89_/_0.3)] transition-colors">
+            <Button.Link to_=(Utopia_route.of_href destination.href)>
+              destination.label
+            </Button.Link>
+            <p className="mt-1 text-[12px] text-[rgb(240_240_236_/_0.5)]">
+              (React.string destination.description)
+            </p>
+            (render_frontmatter_preview destination.href)
+          </div>)
       |> Array.of_list |> React.array)
     </nav>
   </section>

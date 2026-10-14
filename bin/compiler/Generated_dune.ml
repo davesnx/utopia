@@ -23,6 +23,7 @@ let melange_libraries =
        utopia.client sub-library exposes only the melange-safe modules
        (Utopia_route, Utopia_router, Utopia_call_server, etc.). *)
     "reason-react";
+    "server-reason-react.react-server-dom-esbuild";
     "melange-webapi";
     "melange-fetch";
     "server-reason-react.runtime";
@@ -420,9 +421,10 @@ let generate ?(dev_mode = false) ~source_root ~api_root
   (* Utopia client modules: copied from the installed utopia package into
      the melange.emit stanza as local modules.  These are the modules
      actually needed by client-side code (router, route types, call
-     server, etc.).  They cannot be a library dependency because
-     server-reason-react.react-server-dom-esbuild produces a
-     pre-compiled JS that conflicts with melange.emit's output. *)
+     server, etc.).  They cannot be a library dependency because the full
+     utopia library is server-only.  ReactServerDOMEsbuild comes from the
+     server-reason-react.react-server-dom-esbuild library in
+     melange_libraries. *)
   let utopia_client_modules =
     [
       "Utopia_types.ml";
@@ -432,7 +434,6 @@ let generate ?(dev_mode = false) ~source_root ~api_root
       "Utopia_router_link.re";
       "Utopia_router_route.re";
       "Utopia.re";
-      "React_server_dom_esbuild.re";
     ]
   in
   let utopia_client_copy_rules =
@@ -445,9 +446,6 @@ let generate ?(dev_mode = false) ~source_root ~api_root
   let utopia_client_module_names =
     utopia_client_modules |> List.map (fun f -> f |> Filename.remove_extension)
   in
-  (* React_server_dom_esbuild is provided by the
-     server-reason-react.react-server-dom-esbuild library in
-     melange_libraries — no copy rule needed. *)
   (* Routes.ml and Routes_client.ml are owned by melange.emit (client side).
      For the native routes support library we copy them into the native/
      subdirectory so dune sees distinct source files in distinct directories. *)
@@ -636,7 +634,7 @@ let generate ?(dev_mode = false) ~source_root ~api_root
     form "melange.emit"
       [
         field_atom "target" melange_target_name;
-        field_atoms "module_systems" [ "es6" ];
+        form "module_systems" [ form "es6" [ atom "re.js" ] ];
         field_atoms "compile_flags" compile_flags;
         field_atoms "modules" modules;
         field_atoms "libraries" melange_libraries;
@@ -793,6 +791,9 @@ let generate ?(dev_mode = false) ~source_root ~api_root
       ~deps:
         [
           form "alias" [ atom "melange" ];
+          (* The library's runtime JS is not part of the melange alias. *)
+          atom
+            "target/node_modules/server-reason-react.react-server-dom-esbuild/ReactServerDOMEsbuild.js";
           atom "esbuild.config.mjs";
           atom "paths.mjs";
           atom "../package.json";

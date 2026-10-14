@@ -1,6 +1,8 @@
 open Utopia_types
 
-type param_value = Utopia_route_match.param_value = One of string | Many of string list
+type param_value = Utopia_route_match.param_value =
+  | One of string
+  | Many of string list
 
 let warn message = prerr_endline ("[utopia.server] " ^ message)
 
@@ -31,8 +33,7 @@ type generated_route = {
 and markdown_payload = {
   markdown_body : string;
   frontmatter_object : Utopia_markdown.frontmatter_object option;
-  meta_title : string option;
-  meta_description : string option;
+  page_metadata : Utopia_markdown.page_metadata;
 }
 
 type generated_api_route = {
@@ -148,8 +149,6 @@ module type Generated_routes_server = sig
       source_file : string;
       body : string;
       frontmatter : Utopia_markdown.frontmatter_object option;
-      title : string option;
-      description : string option;
     }
 
     val get_all : unit -> entry list
@@ -168,9 +167,66 @@ module type Generated_routes_server = sig
   val not_found_page : generated_not_found_registry option
 end
 
-let make_markdown_payload ~markdown_body ~frontmatter_object ?meta_title
-    ?meta_description () =
-  { markdown_body; frontmatter_object; meta_title; meta_description }
+let make_markdown_payload ~markdown_body ~frontmatter_object ~page_metadata () =
+  { markdown_body; frontmatter_object; page_metadata }
+
+let metadata_og_image_of_markdown (image : Utopia_markdown.og_image) =
+  {
+    url = image.url;
+    alt = image.alt;
+    width = image.width;
+    height = image.height;
+  }
+
+let metadata_open_graph_of_markdown (open_graph : Utopia_markdown.open_graph) =
+  {
+    title = open_graph.title;
+    description = open_graph.description;
+    url = open_graph.url;
+    site_name = open_graph.site_name;
+    images = List.map metadata_og_image_of_markdown open_graph.images;
+    locale = open_graph.locale;
+    og_type = open_graph.og_type;
+  }
+
+let metadata_twitter_of_markdown (twitter : Utopia_markdown.twitter) =
+  {
+    card = twitter.card;
+    title = twitter.title;
+    description = twitter.description;
+    site = twitter.site;
+    creator = twitter.creator;
+    images = twitter.images;
+  }
+
+let metadata_robots_of_markdown (robots : Utopia_markdown.robots) =
+  {
+    index = robots.index;
+    follow = robots.follow;
+    no_archive = robots.no_archive;
+  }
+
+let metadata_icon_of_markdown (icon : Utopia_markdown.icon) =
+  {
+    href = icon.href;
+    rel = icon.rel;
+    sizes = icon.sizes;
+    mime_type = icon.mime_type;
+  }
+
+let metadata_of_markdown (markdown : Utopia_markdown.page_metadata) =
+  {
+    title = markdown.title;
+    description = markdown.description;
+    keywords = markdown.keywords;
+    authors = markdown.authors;
+    canonical = markdown.canonical;
+    robots = Option.map metadata_robots_of_markdown markdown.robots;
+    open_graph = Option.map metadata_open_graph_of_markdown markdown.open_graph;
+    twitter = Option.map metadata_twitter_of_markdown markdown.twitter;
+    icons = List.map metadata_icon_of_markdown markdown.icons;
+    verification = markdown.verification;
+  }
 
 let lookup_generated_registry entries source_file =
   List.assoc_opt source_file entries
@@ -215,7 +271,6 @@ let resolve_generated_code_page (registry : generated_registry)
 
 let resolve_generated_markdown_page (registry : generated_registry)
     ~(body : string) ~(frontmatter : Utopia_markdown.frontmatter_object option)
-    ~(title : string option) ~(description : string option)
     (meta : page_route_meta) =
   let layouts = resolve_generated_layout_infos registry meta.layouts in
   let metadata =
@@ -237,7 +292,9 @@ let resolve_generated_markdown_page (registry : generated_registry)
     ~router_subtree:router.Utopia_route_builder.subtree
     ~markdown:
       (make_markdown_payload ~markdown_body:body ~frontmatter_object:frontmatter
-         ?meta_title:title ?meta_description:description ())
+         ~page_metadata:
+           (Utopia_markdown.page_metadata_of_frontmatter frontmatter)
+         ())
     ~static:meta.static ()
 
 let generated_pages (module Routes : Generated_routes_server)
@@ -256,8 +313,7 @@ let generated_pages (module Routes : Generated_routes_server)
           resolve_markdown_entry meta.source_file
           |> Option.map (fun (entry : Routes.Markdown.entry) ->
               resolve_generated_markdown_page registry ~body:entry.body
-                ~frontmatter:entry.frontmatter ~title:entry.title
-                ~description:entry.description meta))
+                ~frontmatter:entry.frontmatter meta))
 
 let resolve_generated_api (registry : generated_registry)
     (metadata : api_route_meta list) =
@@ -322,8 +378,7 @@ type route_entry = {
 and runtime_markdown = {
   doc : Cmarkit.Doc.t Lazy.t;
   frontmatter_object : Utopia_markdown.frontmatter_object option;
-  meta_title : string option;
-  meta_description : string option;
+  page_metadata : Utopia_markdown.page_metadata;
 }
 
 type api_route_entry = {
@@ -367,8 +422,7 @@ let route_entry_of_generated_route (generated_route : generated_route) =
               {
                 doc = lazy (Utopia_markdown.doc_of_string payload.markdown_body);
                 frontmatter_object = payload.frontmatter_object;
-                meta_title = payload.meta_title;
-                meta_description = payload.meta_description;
+                page_metadata = payload.page_metadata;
               }
       in
       Ok
@@ -535,12 +589,7 @@ let resolve_metadata route_entry params =
   | Some gen -> gen (flatten_params params)
   | None -> (
       match route_entry.markdown with
-      | Some markdown ->
-          {
-            empty_metadata with
-            title = markdown.meta_title;
-            description = markdown.meta_description;
-          }
+      | Some markdown -> metadata_of_markdown markdown.page_metadata
       | None -> empty_metadata)
 
 let resolve_title_from_meta meta route_entry =
@@ -610,9 +659,7 @@ let route_navigation_model (route_entry : route_entry) request rendered_element
     =
   match (route_entry.router_tree, route_entry.router_subtree) with
   | Some render_tree, Some render_subtree -> (
-      let full_tree () =
-        render_tree () |> Utopia_rsc.normalize_model_element
-      in
+      let full_tree () = render_tree () |> Utopia_rsc.normalize_model_element in
       match Dream.header request "X-Utopia-Current-Path" with
       | Some current_path -> (
           let request_target =
@@ -656,8 +703,7 @@ let route_navigation_model (route_entry : route_entry) request rendered_element
               React.Model.Element (full_tree ());
             ])
   | _ ->
-      React.Model.Element
-        (Utopia_rsc.normalize_model_element rendered_element)
+      React.Model.Element (Utopia_rsc.normalize_model_element rendered_element)
 
 let find_match (routes : route_entry list) path_segments =
   routes
@@ -944,8 +990,7 @@ let handle_server_function_request ~lookup_server_function request =
             "This server function expects a multipart/form-data request")
 
 let is_api_target target =
-  String.equal target "api"
-  || String.starts_with ~prefix:"api/" target
+  String.equal target "api" || String.starts_with ~prefix:"api/" target
 
 let find_api_match (routes : api_route_entry list) path_segments =
   routes
@@ -960,9 +1005,7 @@ let apply_api_middlewares middlewares handler =
   List.fold_right (fun middleware acc -> middleware acc) middlewares handler
 
 let route_api_request (api_routes : api_route_entry list) request =
-  let target =
-    Dream.target request |> Utopia_route_match.normalize_target
-  in
+  let target = Dream.target request |> Utopia_route_match.normalize_target in
   let segments = Utopia_route_match.target_segments target in
   match find_api_match api_routes segments with
   | None ->
@@ -1007,9 +1050,7 @@ let not_found_navigation_model (nf : generated_not_found) =
 let route_request (routes : route_entry list)
     (api_routes : api_route_entry list) index_html ~lookup_server_function
     ~not_found ~dev_mode request =
-  let target =
-    Dream.target request |> Utopia_route_match.normalize_target
-  in
+  let target = Dream.target request |> Utopia_route_match.normalize_target in
   (* Dev event endpoints — only in dev mode *)
   if dev_mode && target = "_utopia/dev-events" then
     match Dream.method_ request with
@@ -1041,8 +1082,8 @@ let route_request (routes : route_entry list)
                       route_navigation_model route_entry request React.null
                   | _ ->
                       let rendered_element =
-                        render_route_document route_entry
-                          (Dream.target request) params
+                        render_route_document route_entry (Dream.target request)
+                          params
                       in
                       route_navigation_model route_entry request
                         rendered_element)
@@ -1051,8 +1092,8 @@ let route_request (routes : route_entry list)
                 | Some html -> Dream.html html
                 | None ->
                     stream_html ~dev_mode
-                      (render_route_document route_entry
-                         (Dream.target request) params)
+                      (render_route_document route_entry (Dream.target request)
+                         params)
               else
                 stream_html ~dev_mode
                   (render_route_document route_entry (Dream.target request)

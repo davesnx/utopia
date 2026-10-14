@@ -17,13 +17,13 @@ type summary = {
 }
 (** Analysis summary for a source file. *)
 
-val scan_code_tokens : string -> token list
-(** Check if a character can start an identifier. *)
 val is_identifier_start : char -> bool
+(** Check if a character can start an identifier. *)
 
-(** Check if a character can appear in an identifier. *)
 val is_identifier_char : char -> bool
+(** Check if a character can appear in an identifier. *)
 
+val scan_code_tokens : string -> token list
 (** Tokenize source code, skipping comments and string literals. *)
 
 val find_sequence_origin :

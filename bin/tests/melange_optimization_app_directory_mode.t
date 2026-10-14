@@ -37,7 +37,6 @@ alongside the current runtime/router support modules:
   Lib
   Lib__Ui
   Pages__Dashboard__Page
-  React_server_dom_esbuild
   Routes
   Routes_client
   Utopia

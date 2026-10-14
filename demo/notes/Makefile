@@ -18,7 +18,7 @@ compile: bootstrap-generated-dune
 
 .PHONY: build
 build: compile
-	DUNE_JOBS=$${DUNE_JOBS:-8} $(DUNE) build --no-print-directory output.css _utopia/server_main.exe @_utopia/melange @_utopia/esbuild
+	DUNE_JOBS=$${DUNE_JOBS:-8} $(DUNE) build --no-print-directory output.css _utopia/server_main.exe _utopia/.esbuild_stamp
 
 .PHONY: run
 run: build

@@ -260,9 +260,9 @@ let rec block_to_element ~(state : State.t) block =
               React.createElement "div"
                 [
                   React.JSX.dangerouslyInnerHtml
-                    (object
-                       method __html = html
-                    end);
+                    object
+                      method __html = html
+                    end;
                 ]
                 []
           | None ->
@@ -277,10 +277,10 @@ let rec block_to_element ~(state : State.t) block =
       React.createElement "div"
         [
           React.JSX.dangerouslyInnerHtml
-            (object
-               method __html =
-                 String.concat "\n" (List.map (fun (line, _) -> line) html)
-            end);
+            object
+              method __html =
+                String.concat "\n" (List.map (fun (line, _) -> line) html)
+            end;
         ]
         []
   | Thematic_break (_thematic_break, _meta) -> state.components.hr ()

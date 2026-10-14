@@ -157,9 +157,13 @@ let run_tasks_parallel ~render tasks =
           else pid)
     in
     render_chunk 0;
+    let rec wait_for pid =
+      try Unix.waitpid [] pid
+      with Unix.Unix_error (Unix.EINTR, _, _) -> wait_for pid
+    in
     Array.iter
       (fun pid ->
-        match Unix.waitpid [] pid with
+        match wait_for pid with
         | _, Unix.WEXITED 0 -> ()
         | _, Unix.WEXITED code ->
             Printf.eprintf "SSG worker exited with code %d\n%!" code

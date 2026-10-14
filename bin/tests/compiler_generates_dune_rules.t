@@ -30,7 +30,7 @@
   $ ! test -f _utopia/native/Utopia_route_builder.ml
   $ grep -qF '(rule (deps ../../app/page.re) (target Pages__Page.re)' _utopia/dune
   $ grep -qF '(rule (deps client_entry.re) (target client_entry_melange.re)' _utopia/dune
-  $ grep -qF '(melange.emit (target target) (module_systems es6)' _utopia/dune
+  $ grep -qF '(melange.emit (target target) (module_systems (es6 re.js))' _utopia/dune
   $ grep -qF 'app/guide/page.md' _utopia/dune
   $ grep -qF '(subdir native' _utopia/dune
   $ ! grep -qF 'target Utopia_routes.ml' _utopia/dune
@@ -42,7 +42,8 @@
   $ grep -qF -- '-shared-folder-prefix=../' _utopia/dune
   $ grep -qF -- '-shared-folder-prefix=_utopia/' _utopia/dune
   $ grep -qF -- '-shared-folder-prefix=../../' _utopia/dune
-  $ grep -qF 'target React_server_dom_esbuild.re' _utopia/dune
+  $ ! grep -qF 'React_server_dom_esbuild' _utopia/dune
+  $ grep -qF 'server-reason-react.react-server-dom-esbuild' _utopia/dune
   $ ! grep -qF 'target FunctionReferences.re' _utopia/dune
   $ grep -qF 'target Utopia.re' _utopia/dune
   $ grep -qF 'target Utopia_route.ml' _utopia/dune

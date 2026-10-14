@@ -11,7 +11,7 @@ let browserDocument: Dom.document = Webapi.Dom.document;
 
 module App = {
   let initialModel =
-    React_server_dom_esbuild.createFromReadableStream(
+    ReactServerDOMEsbuild.createFromReadableStream(
       ~callServer=Utopia_call_server.callServer,
       srrStream##readable_stream,
     );

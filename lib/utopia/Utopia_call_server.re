@@ -30,10 +30,31 @@ let reportServerActionError = (actionId, phase, message) =>
     Some("action=" ++ actionId ++ " phase=" ++ phase),
   );
 
+/* Upstream types encodeReply as Js.Promise.t(string), but React returns a
+   FormData when the arguments contain one. */
+let%browser_only encodedReplyIsFormData = (reply: string): bool => [%mel.raw
+  {js|
+    (function(reply) {
+      return typeof FormData !== "undefined" && reply instanceof FormData;
+    })(reply)
+  |js}
+];
+
+let%browser_only toBodyInit = (reply: string): Fetch.BodyInit.t => [%mel.raw
+  {js| reply |js}
+];
+
+/* createFromReadableStream returns a React thenable whose .then returns
+   undefined, so .catch on it yields undefined instead of a Promise. */
+let%browser_only adoptThenable =
+                 (thenable: Js.Promise.t('a)): Js.Promise.t('a) => [%mel.raw
+  {js| Promise.resolve(thenable) |js}
+];
+
 let callServer = (id, args) =>
   switch%platform () {
   | Client =>
-    React_server_dom_esbuild.encodeReply(args)
+    ReactServerDOMEsbuild.encodeReply(args)
     |> Js.Promise.catch(err => {
          let msg = [%mel.raw
            {| String(err && err.message ? err.message : err) |}
@@ -46,30 +67,31 @@ let callServer = (id, args) =>
          );
        })
     |> Js.Promise.then_(body => {
-          let isFormData = React_server_dom_esbuild.encodedReplyIsFormData(body);
-          let commonHeaders = [|
-            ("Accept", "application/react.action"),
-            ("ACTION_ID", id),
-            ("X-Action-ID", id),
-          |];
-          let headers =
-            Fetch.HeadersInit.makeWithArray(
-              if (isFormData) {
-                commonHeaders;
-              } else {
-                Array.append(commonHeaders, [|
-                  ("Content-Type", "text/plain;charset=utf-8"),
-                |]);
-              },
-            );
-          let init =
-            Fetch.RequestInit.make(
-              ~method_=Post,
-              ~headers,
-              /* FormData replies need the browser-generated multipart boundary. */
-              ~body=React_server_dom_esbuild.toBodyInit(body),
-              (),
-            );
+         let isFormData = encodedReplyIsFormData(body);
+         let commonHeaders = [|
+           ("Accept", "application/react.action"),
+           ("ACTION_ID", id),
+           ("X-Action-ID", id),
+         |];
+         let headers =
+           Fetch.HeadersInit.makeWithArray(
+             if (isFormData) {
+               commonHeaders;
+             } else {
+               Array.append(
+                 commonHeaders,
+                 [|("Content-Type", "text/plain;charset=utf-8")|],
+               );
+             },
+           );
+         let init =
+           Fetch.RequestInit.make(
+             ~method_=Post,
+             ~headers,
+             /* FormData replies need the browser-generated multipart boundary. */
+             ~body=toBodyInit(body),
+             (),
+           );
          Fetch.fetchWithInit("", init)
          |> Js.Promise.catch(err => {
               let msg = [%mel.raw
@@ -83,8 +105,10 @@ let callServer = (id, args) =>
               );
             })
          |> Js.Promise.then_(response =>
-               React_server_dom_esbuild.createFromReadableStream(
-                Fetch.Response.body(response),
+              adoptThenable(
+                ReactServerDOMEsbuild.createFromReadableStream(
+                  Fetch.Response.body(response),
+                ),
               )
               |> Js.Promise.catch(err => {
                    let msg = [%mel.raw

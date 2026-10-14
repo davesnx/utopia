@@ -171,8 +171,6 @@ let markdown_meta_expr (entry : Routes.route_entry) =
       ("body", string (Option.value entry.markdown_body ~default:""));
       ( "frontmatter",
         expr_of_option expr_of_frontmatter_object entry.markdown_frontmatter );
-      ("title", expr_of_option string entry.markdown_title);
-      ("description", expr_of_option string entry.markdown_description);
     ]
 
 let api_param_entries api_entries =
@@ -242,8 +240,6 @@ let markdown_metadata_loader_item route_entries =
         ("body", core_type "string");
         ( "frontmatter",
           option_type (core_type "Utopia_markdown.frontmatter_object") );
-        ("title", option_type (core_type "string"));
-        ("description", option_type (core_type "string"));
       ]
   in
   let get_all =

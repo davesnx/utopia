@@ -3,7 +3,6 @@
 open Utopia_types
 
 let server_dev_mode = ref false
-
 let meta_tag name content = <meta name content />
 let property_tag property content = <meta property content />
 

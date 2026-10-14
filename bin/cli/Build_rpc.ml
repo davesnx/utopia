@@ -173,7 +173,8 @@ let emit_lifecycle hooks previous_phase next_phase =
 let run_loop ?(hooks = noop_hooks) ~build_dir ~verbose () =
   let open Lwt.Syntax in
   let init =
-    Protocol.Initialize.create ~id:(Protocol.Id.make (Csexp.Atom "utopia-dev"))
+    Protocol.Request.Initialize.create
+      ~id:(Protocol.Request.Id.make (Csexp.Atom "utopia-dev"))
   in
   let* channel_opt = wait_for_socket ~build_dir ~max_retries:50 ~delay_ms:200 in
   match channel_opt with

@@ -270,7 +270,7 @@ let make = (~initialPath: string, ~children: React.element) => {
         nextPath,
         Fetch.RequestInit.make(~method_=Get, ~headers, ()),
       );
-    React_server_dom_esbuild.createFromFetch(
+    ReactServerDOMEsbuild.createFromFetch(
       ~callServer=Utopia_call_server.callServer,
       promise,
     );
