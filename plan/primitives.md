@@ -425,7 +425,7 @@ Verifies build artifacts exist, then starts the generated per-project server exe
 ### `utopia clean`
 By default, removes `_build/`, `_utopia/`, the project's Melange target output under `target/<project-path>/_utopia` (or `target/_utopia` at workspace root), then runs `dune clean`. Reports what was removed.
 
-`utopia clean --build-outputs` is a narrower variant for transient project outputs only: it removes `_utopia/dist`, `_utopia/static`, and `target/<project-path>/_utopia` without deleting the checked-in/generated `_utopia/*` scaffold or running `dune clean`.
+`utopia clean --build-outputs` is a narrower variant for transient project outputs only: it removes `_utopia/dist`, `_utopia/static`, and `target/<project-path>/_utopia` without deleting the checked-in/generated `_utopia/*` scaffold or running `dune clean`. It also rewrites `_utopia/build_outputs_epoch`, a dependency of the esbuild rule, so the next build runs esbuild again and recreates `_utopia/dist`.
 
 ### `utopia info`
 Prints tool versions (OCaml, dune, melange, reason, utopia), project paths, route count, and command implementation status.

@@ -27,6 +27,8 @@ val project_generated_native_directory : project -> Fpath.t
 val project_shared_lib_directory : project -> Fpath.t
 val workspace_root_from_build_path : Fpath.t -> Fpath.t option
 val generated_dune : project -> file_ref
+val build_outputs_epoch_file_name : string
+val generated_build_outputs_epoch : project -> Fpath.t
 val generated_esbuild_config : project -> file_ref
 val generated_esbuild_paths : project -> file_ref
 val generated_routes_source : project -> file_ref

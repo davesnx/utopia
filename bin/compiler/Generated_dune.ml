@@ -822,6 +822,11 @@ let generate ?(dev_mode = false) ~source_root ~api_root
           atom "esbuild.config.mjs";
           atom "paths.mjs";
           atom "../package.json";
+          (* esbuild writes dist/ into the source tree, where dune does not
+             track it. `utopia clean --build-outputs` deletes dist/ and
+             rewrites this file, so dune runs esbuild again. The glob matches
+             nothing until the first clean. *)
+          form "glob_files" [ atom Utopia_path.build_outputs_epoch_file_name ];
         ]
       ~action:
         (form "progn"

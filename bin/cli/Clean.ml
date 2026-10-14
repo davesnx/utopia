@@ -14,12 +14,25 @@ let print_removed removed =
       removed;
     Terminal.print_done "Clean complete")
 
+(* dune does not track dist/ (esbuild writes it into the source tree), so
+   changing this file is what makes dune run esbuild again. *)
+let bump_build_outputs_epoch () =
+  let file =
+    Utopia_path.generated_build_outputs_epoch (Artifacts.project_paths ())
+    |> Fpath.to_string
+  in
+  if Filesystem.is_directory (Filename.dirname file) then
+    Out_channel.with_open_bin file (fun channel ->
+        Out_channel.output_string channel
+          (Printf.sprintf "%.9f\n" (Unix.gettimeofday ())))
+
 let run args =
   let config = Flags.parse_clean args in
   Printf.printf "\n%s\n\n" (Terminal.bold "utopia clean");
   let removed =
     match config.mode with
     | Flags.Build_outputs ->
+        bump_build_outputs_epoch ();
         remove_directories (Artifacts.build_output_directories ())
     | Flags.Full ->
         let removed =

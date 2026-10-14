@@ -579,7 +579,7 @@ If the requested port is already in use, `utopia dev` selects the next available
 
 ### `clean` flags (implemented)
 
-- `--build-outputs`: remove only transient project outputs (`_utopia/dist`, `_utopia/static`, `target/<project>/_utopia`) without deleting `_utopia/*` scaffolding or running `dune clean`
+- `--build-outputs`: remove only transient project outputs (`_utopia/dist`, `_utopia/static`, `target/<project>/_utopia`) without deleting `_utopia/*` scaffolding or running `dune clean`. It also rewrites `_utopia/build_outputs_epoch`, a dependency of the esbuild rule, so the next build runs esbuild again and recreates `_utopia/dist`.
 
 ### `dev` flags (implemented)
 
@@ -879,7 +879,7 @@ The generated `_utopia/dune` file contains:
 
 ### esbuild integration (partial)
 
-esbuild is integrated as a generated dune alias rather than a long-running sidecar process. The rule depends on `(alias melange)`, `esbuild.config.mjs`, `paths.mjs`, and `package.json`, then executes `node _utopia/esbuild.config.mjs` from the project root.
+esbuild is integrated as a generated dune alias rather than a long-running sidecar process. The rule depends on `(alias melange)`, `esbuild.config.mjs`, `paths.mjs`, and `package.json`, then executes `node _utopia/esbuild.config.mjs` from the project root. esbuild writes `_utopia/dist` into the source tree, which dune does not track, so the rule also depends on `(glob_files build_outputs_epoch)`; `utopia clean --build-outputs` rewrites that file, which makes dune rerun esbuild after it deletes `dist`.
 
 The generated config imports `_utopia/paths.mjs`, derives all source/output paths from `projectPath`, sets `process.env.NODE_ENV`, enables minification when `buildMode = "production"`, and uses `server-reason-react-esbuild-plugin` to generate `bootstrap.js` from Melange's extracted client-component markers.
 

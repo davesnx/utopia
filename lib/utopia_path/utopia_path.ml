@@ -95,6 +95,11 @@ let project_root_ref project relative_path display =
 let generated_dune project =
   project_root_ref project (Fpath.v "_utopia/dune") "_utopia/dune"
 
+let build_outputs_epoch_file_name = "build_outputs_epoch"
+
+let generated_build_outputs_epoch project =
+  Fpath.(project_generated_directory project / build_outputs_epoch_file_name)
+
 let generated_esbuild_config project =
   project_root_ref project
     (Fpath.v "_utopia/esbuild.config.mjs")
