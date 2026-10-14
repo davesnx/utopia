@@ -56,12 +56,14 @@
   server-reason-react.reactDom
   server-reason-react.fetch
   server-reason-react.url_native
-  server-reason-react.webapi
-  melange-json)
+   server-reason-react.webapi
+   server-reason-react.rsc-native
+   melange-json)
  (preprocess
   (pps
    server-reason-react.ppx
    -shared-folder-prefix=lib/utopia/
-   server-reason-react.browser_ppx
-   server-reason-react.melange_ppx
-   melange-json-native.ppx)))
+    server-reason-react.browser_ppx
+    server-reason-react.melange_ppx
+    server-reason-react.rsc-native.ppx
+    melange-json-native.ppx)))

@@ -20,8 +20,6 @@ type route_entry = {
   paths_export_origin : Analysis.origin option;
   markdown_frontmatter : Utopia_markdown.frontmatter_object option;
   markdown_body : string option;
-  markdown_title : string option;
-  markdown_description : string option;
   route_schema_source : string option;
   route_schema_has_params : bool;
   route_schema_module : string option;
@@ -233,15 +231,13 @@ let route_entry_of_file ~source_root ~route_path file kind =
           has_metadata = false;
           static = false;
           has_paths = false;
-          before_export_origin = None;
-          paths_export_origin = None;
-          markdown_frontmatter = None;
-          markdown_body = None;
-          markdown_title = None;
-          markdown_description = None;
-          route_schema_source = None;
-          route_schema_has_params = false;
-          route_schema_module = None;
+      before_export_origin = None;
+      paths_export_origin = None;
+      markdown_frontmatter = None;
+      markdown_body = None;
+      route_schema_source = None;
+      route_schema_has_params = false;
+      route_schema_module = None;
           route_schema_has_query = false;
           route_schema_has_hash = false;
         }
@@ -460,8 +456,6 @@ let attach_markdown_payloads (entries : route_entry list) =
               entry with
               markdown_frontmatter = extraction.frontmatter;
               markdown_body = Some extraction.markdown_body;
-              markdown_title = extraction.title;
-              markdown_description = extraction.description;
             },
             extraction.warning )
         with Sys_error message ->
@@ -469,8 +463,6 @@ let attach_markdown_payloads (entries : route_entry list) =
               entry with
               markdown_frontmatter = None;
               markdown_body = Some "";
-              markdown_title = None;
-              markdown_description = None;
             },
             Some
               (Printf.sprintf

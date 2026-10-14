@@ -1,2 +1,6 @@
 (cram
  (deps %{bin:utopia.markdown}))
+
+(test
+ (name frontmatter_unit)
+ (libraries utopia.markdown_runtime))

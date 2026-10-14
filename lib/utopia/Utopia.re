@@ -7,6 +7,8 @@ let browserPath = Utopia_router.browserPath;
 
 module Route = {
   type t = Utopia_route.t;
+  let to_rsc = Utopia_route.to_rsc;
+  let of_rsc = Utopia_route.of_rsc;
 
   module Query = {
     type t = Utopia_route.Query.t;
@@ -53,8 +55,12 @@ type navigation_freshness =
 
 let navigation_history_to_json = Utopia_router.navigation_history_to_json;
 let navigation_history_of_json = Utopia_router.navigation_history_of_json;
+let navigation_history_to_rsc = Utopia_router.navigation_history_to_rsc;
+let navigation_history_of_rsc = Utopia_router.navigation_history_of_rsc;
 let navigation_freshness_to_json = Utopia_router.navigation_freshness_to_json;
 let navigation_freshness_of_json = Utopia_router.navigation_freshness_of_json;
+let navigation_freshness_to_rsc = Utopia_router.navigation_freshness_to_rsc;
+let navigation_freshness_of_rsc = Utopia_router.navigation_freshness_of_rsc;
 
 type router = {
   path: string,

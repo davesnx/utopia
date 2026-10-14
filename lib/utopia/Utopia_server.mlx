@@ -31,8 +31,7 @@ type generated_route = {
 and markdown_payload = {
   markdown_body : string;
   frontmatter_object : Utopia_markdown.frontmatter_object option;
-  meta_title : string option;
-  meta_description : string option;
+  page_metadata : Utopia_markdown.page_metadata;
 }
 
 type generated_api_route = {
@@ -148,8 +147,6 @@ module type Generated_routes_server = sig
       source_file : string;
       body : string;
       frontmatter : Utopia_markdown.frontmatter_object option;
-      title : string option;
-      description : string option;
     }
 
     val get_all : unit -> entry list
@@ -168,9 +165,61 @@ module type Generated_routes_server = sig
   val not_found_page : generated_not_found_registry option
 end
 
-let make_markdown_payload ~markdown_body ~frontmatter_object ?meta_title
-    ?meta_description () =
-  { markdown_body; frontmatter_object; meta_title; meta_description }
+let make_markdown_payload ~markdown_body ~frontmatter_object ~page_metadata () =
+  { markdown_body; frontmatter_object; page_metadata }
+
+let metadata_og_image_of_markdown (image : Utopia_markdown.og_image) =
+  { url = image.url; alt = image.alt; width = image.width; height = image.height }
+
+let metadata_open_graph_of_markdown (open_graph : Utopia_markdown.open_graph) =
+  {
+    title = open_graph.title;
+    description = open_graph.description;
+    url = open_graph.url;
+    site_name = open_graph.site_name;
+    images = List.map metadata_og_image_of_markdown open_graph.images;
+    locale = open_graph.locale;
+    og_type = open_graph.og_type;
+  }
+
+let metadata_twitter_of_markdown (twitter : Utopia_markdown.twitter) =
+  {
+    card = twitter.card;
+    title = twitter.title;
+    description = twitter.description;
+    site = twitter.site;
+    creator = twitter.creator;
+    images = twitter.images;
+  }
+
+let metadata_robots_of_markdown (robots : Utopia_markdown.robots) =
+  {
+    index = robots.index;
+    follow = robots.follow;
+    no_archive = robots.no_archive;
+  }
+
+let metadata_icon_of_markdown (icon : Utopia_markdown.icon) =
+  {
+    href = icon.href;
+    rel = icon.rel;
+    sizes = icon.sizes;
+    mime_type = icon.mime_type;
+  }
+
+let metadata_of_markdown (markdown : Utopia_markdown.page_metadata) =
+  {
+    title = markdown.title;
+    description = markdown.description;
+    keywords = markdown.keywords;
+    authors = markdown.authors;
+    canonical = markdown.canonical;
+    robots = Option.map metadata_robots_of_markdown markdown.robots;
+    open_graph = Option.map metadata_open_graph_of_markdown markdown.open_graph;
+    twitter = Option.map metadata_twitter_of_markdown markdown.twitter;
+    icons = List.map metadata_icon_of_markdown markdown.icons;
+    verification = markdown.verification;
+  }
 
 let lookup_generated_registry entries source_file =
   List.assoc_opt source_file entries
@@ -215,7 +264,6 @@ let resolve_generated_code_page (registry : generated_registry)
 
 let resolve_generated_markdown_page (registry : generated_registry)
     ~(body : string) ~(frontmatter : Utopia_markdown.frontmatter_object option)
-    ~(title : string option) ~(description : string option)
     (meta : page_route_meta) =
   let layouts = resolve_generated_layout_infos registry meta.layouts in
   let metadata =
@@ -237,7 +285,8 @@ let resolve_generated_markdown_page (registry : generated_registry)
     ~router_subtree:router.Utopia_route_builder.subtree
     ~markdown:
       (make_markdown_payload ~markdown_body:body ~frontmatter_object:frontmatter
-         ?meta_title:title ?meta_description:description ())
+         ~page_metadata:(Utopia_markdown.page_metadata_of_frontmatter frontmatter)
+         ())
     ~static:meta.static ()
 
 let generated_pages (module Routes : Generated_routes_server)
@@ -256,8 +305,7 @@ let generated_pages (module Routes : Generated_routes_server)
           resolve_markdown_entry meta.source_file
           |> Option.map (fun (entry : Routes.Markdown.entry) ->
               resolve_generated_markdown_page registry ~body:entry.body
-                ~frontmatter:entry.frontmatter ~title:entry.title
-                ~description:entry.description meta))
+                ~frontmatter:entry.frontmatter meta))
 
 let resolve_generated_api (registry : generated_registry)
     (metadata : api_route_meta list) =
@@ -322,8 +370,7 @@ type route_entry = {
 and runtime_markdown = {
   doc : Cmarkit.Doc.t Lazy.t;
   frontmatter_object : Utopia_markdown.frontmatter_object option;
-  meta_title : string option;
-  meta_description : string option;
+  page_metadata : Utopia_markdown.page_metadata;
 }
 
 type api_route_entry = {
@@ -367,8 +414,7 @@ let route_entry_of_generated_route (generated_route : generated_route) =
               {
                 doc = lazy (Utopia_markdown.doc_of_string payload.markdown_body);
                 frontmatter_object = payload.frontmatter_object;
-                meta_title = payload.meta_title;
-                meta_description = payload.meta_description;
+                page_metadata = payload.page_metadata;
               }
       in
       Ok
@@ -536,11 +582,7 @@ let resolve_metadata route_entry params =
   | None -> (
       match route_entry.markdown with
       | Some markdown ->
-          {
-            empty_metadata with
-            title = markdown.meta_title;
-            description = markdown.meta_description;
-          }
+          metadata_of_markdown markdown.page_metadata
       | None -> empty_metadata)
 
 let resolve_title_from_meta meta route_entry =
@@ -877,19 +919,11 @@ let multipart_form_to_form_data multipart_form =
 
 let invalid_action_request message = text_response ~status:`Bad_Request message
 
-let decode_action_body body =
-  try Ok (ReactServerDOM.decodeReply body) with
-  | Invalid_argument message | Failure message -> Error message
-  | exn -> Error (Printexc.to_string exn)
+let decode_action_body body = ReactServerDOM.decodeReply body
 
 let decode_action_form multipart_form =
-  try
-    Ok
-      (ReactServerDOM.decodeFormDataReply
-         (multipart_form_to_form_data multipart_form))
-  with
-  | Invalid_argument message | Failure message -> Error message
-  | exn -> Error (Printexc.to_string exn)
+  ReactServerDOM.decodeFormDataReply
+    (multipart_form_to_form_data multipart_form)
 
 let stream_action_response response =
   Dream.stream

@@ -502,13 +502,10 @@ layout: app/docs/layout.re
 # Content starts here
 ```
 
-Supported fields:
-- `title` -- Page title for `<head>`
-- `description` -- Meta description
-- `path` -- Override the filesystem-inferred route path
-- `layout` -- Explicitly select a layout file (override directory ancestry)
+Supported Page Metadata fields:
+- `title`, `description`, `keywords`, `authors`, `canonical`, `robots`, `open_graph`, `twitter`, `icons`, and `verification`
 
-The compiler parses frontmatter, strips it before markdown rendering, and records metadata in generated route metadata.
+Frontmatter is generic metadata: routing keys such as `path` and `layout` are preserved as frontmatter values but do not alter route discovery. The compiler parses frontmatter and strips it before markdown rendering; the Markdown Pipeline derives the Page Metadata shape consumed by server HTML rendering.
 
 ### Rendering (implemented)
 
@@ -564,7 +561,7 @@ Custom components are provided via:
 8. Restart the generated server whenever the built `server_main.exe` mtime changes (SIGTERM -> timeout wait -> SIGKILL if needed). SSE disconnect/reconnect triggers full page reload in the browser.
 9. Handle SIGINT/SIGTERM for clean teardown
 
-Dev mode implements full-page reload on successful rebuilds, in-browser build/runtime diagnostics overlay via SSE (`/_utopia/dev-events`), and runtime error capture from hydration, navigation, and server-action paths. See `plan/11-dev-full-reload-and-browser-overlay.md` for details.
+Dev mode implements full-page reload on successful rebuilds, in-browser build/runtime diagnostics overlay via SSE (`/_utopia/dev-events`), and runtime error capture from hydration, navigation, and server-action paths. See [`11-dev-full-reload-and-browser-overlay_PLAN.md`](../.workplace/plans/11-dev-full-reload-and-browser-overlay_PLAN.md) for details.
 
 ### Dune RPC In `dev` (implemented)
 

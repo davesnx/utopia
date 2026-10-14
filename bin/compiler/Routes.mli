@@ -30,8 +30,6 @@ type route_entry = {
   paths_export_origin : Analysis.origin option;
   markdown_frontmatter : Utopia_markdown.frontmatter_object option;
   markdown_body : string option;
-  markdown_title : string option;
-  markdown_description : string option;
   route_schema_source : string option;
   route_schema_has_params : bool;
   route_schema_module : string option;

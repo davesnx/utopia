@@ -15,6 +15,6 @@
   Content-Type: application/react.component
   X-Content-Type-Options: nosniff
   X-Location: /home
-  0:["full","",["$","$1",null,{"path":"/","layout":["$","$2",null,{},null,[],1],"pageconsumer":["$","$1",null,{"path":"/home","layout":["$","div",null,{"children":"hello"},null,[],1],"pageconsumer":null},null,[],1]},null,[],1]]
+  0:["full","",["$","$1",null,{"path":"/","layout":["$","$2",null,{},null,null,1],"pageconsumer":["$","$1",null,{"path":"/home","layout":["$","div",null,{"children":"hello"},null,null,1],"pageconsumer":null},null,null,1]},null,null,1]]
   $ kill $server_pid 2>/dev/null || true
   $ wait $server_pid 2>/dev/null || true

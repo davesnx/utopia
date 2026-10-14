@@ -78,6 +78,8 @@ A directory name starting with `@` (e.g., `@sidebar`). Ignored for URL path gene
 ### Page Metadata (`Utopia_types.metadata`)
 A record returned by a page's `metadata` function. The server resolves it at request time and renders the corresponding tags in `<head>`. Use `Utopia_types.empty_metadata` as a base and override only the fields you need via functional update (`{ Utopia_types.empty_metadata with title = Some "..." }`). When no metadata function is exported, `<title>` falls back to the route pattern (code pages) or source file path (markdown pages).
 
+Markdown pages derive the same Page Metadata shape from Frontmatter through the Markdown Pipeline. The Markdown Pipeline represents that extracted value as `Utopia_markdown.page_metadata`; the runtime adapts it into `Utopia_types.metadata` before HTML rendering.
+
 Fields:
 - `title : string option` — document `<title>`
 - `description : string option` — `<meta name="description">`
@@ -115,9 +117,15 @@ Extraction semantics:
 - parse failure or non-object root triggers warning + fallback to unchanged markdown body
 - duplicate keys are last-key-wins
 
-Special keys:
-- `title` and `description` are convenience keys for `<head>` metadata only when they are top-level string scalars
-- all other keys are preserved as generic frontmatter metadata
+Page Metadata keys:
+- `title`, `description`, and `canonical` use top-level string scalars
+- `keywords`, `authors`, and `twitter.images` use a string or string list
+- `robots` uses an object with optional `index`, `follow`, and `no_archive` booleans
+- `open_graph` uses an object with optional `title`, `description`, `url`, `site_name`, `locale`, `og_type`, and `images`; each image is either a URL string or an object with required `url` plus optional `alt`, `width`, and `height`
+- `twitter` uses an object with optional `card`, `title`, `description`, `site`, `creator`, and `images`
+- `icons` uses an icon object or list of icon objects with required `href` plus optional `rel`, `sizes`, and `mime_type`; a string is accepted as an icon `href`
+- `verification` uses an object whose string values become provider tokens
+- all keys remain available as generic frontmatter metadata through `Utopia.Markdown.frontmatter ~path`; unrecognized or incorrectly-shaped metadata keys are ignored by Page Metadata derivation
 
 The checked-in `demo/blog/` uses the shared `Utopia_markdown.extract_frontmatter` pipeline in `demo/blog/lib/blog_data.ml` for post metadata/body splitting.
 
@@ -352,7 +360,7 @@ The primary rendering model. Server components are the default. They render on t
 Available alongside RSC via `server-reason-react.reactDom` APIs. Pages are rendered to HTML on every request.
 
 ### Rendering Mode
-Derived from page exports, not declared explicitly. A page without `let before` is static (build-time rendering). A page with `let before` is dynamic (request-time rendering). Markdown pages are always static. See `plan/09-rendering-modes-and-before-hook.md`.
+Derived from page exports, not declared explicitly. A page without `let before` is static (build-time rendering). A page with `let before` is dynamic (request-time rendering). Markdown pages are always static. See [`09-rendering-modes-and-before-hook_PLAN.md`](../.workplace/plans/09-rendering-modes-and-before-hook_PLAN.md).
 
 ### Before Hook
 A page-level export that opts a page into dynamic (request-time) rendering. Detection of `let before` in `Analysis.ml` (`before_export_origin`) determines whether a page is static or dynamic. The compiler wires the hook end-to-end: for dynamic pages, the generated render closure calls `Page.before (Utopia_request_context.get_request ())` and passes the return value as the `~beforeData` prop to `Page.make`. Static pages (no `before`) use `makeProps ()` with no data prop.
@@ -450,7 +458,7 @@ In the current implementation, initial HTML, GET RSC payloads, and POST server-f
 When the root path `/` is requested and no index page is registered, the server renders an auto-generated listing of all routes with links. This is a development convenience feature.
 
 ### Live Reload (implemented)
-Dev-mode browser behavior. Full reload only (no HMR/state preservation/per-module swap). On successful rebuild, the CLI restarts the generated server; the browser detects SSE disconnect/reconnect and triggers `location.reload()` when the server comes back healthy. Failed builds show dune diagnostics in an in-browser overlay without reloading. Authoritative design is in `plan/11-dev-full-reload-and-browser-overlay.md`.
+Dev-mode browser behavior. Full reload only (no HMR/state preservation/per-module swap). On successful rebuild, the CLI restarts the generated server; the browser detects SSE disconnect/reconnect and triggers `location.reload()` when the server comes back healthy. Failed builds show dune diagnostics in an in-browser overlay without reloading. Authoritative design is in [`11-dev-full-reload-and-browser-overlay_PLAN.md`](../.workplace/plans/11-dev-full-reload-and-browser-overlay_PLAN.md).
 
 ### Server Restart
 In dev mode, the CLI restarts the generated per-project server executable after successful rebuilds (mtime change): send SIGTERM, wait with timeout, send SIGKILL if needed, then spawn replacement. Port selection uses preferred-port fallback semantics and may move to the next available port.
@@ -552,21 +560,21 @@ Every new feature must include at least one test for the happy path and one for 
 
 ## Implementation Phases
 
-Work is split into numbered plan documents in `plan/`. Each phase has explicit dependencies on prior phases:
+Work is split into numbered plan documents in the [workplace plans folder](../.workplace/plans/). Each phase has explicit dependencies on prior phases:
 
-- `00-cleanup` -- Remove dead code, deprecated features, legacy APIs
-- `01-shared-types` -- Extract shared types into `utopia.types` library
-- `02-compiler-rsc` -- Compiler generates RSC dune rules and new artifacts
-- `03-server-rewrite` -- Server library extraction + DreamRSC rendering
-- `04-client-components` -- Client component boundary + esbuild pipeline
-- `05-api-routes` -- API route scanning, handlers, middleware
-- `06-markdown-pipeline` -- Frontmatter, tables, footnotes, RSC integration
-- `07-ssg` -- Static site generation
-- `08-dev-mode` -- Live reload, npm integration, server restart
-- `09-rendering-modes-and-before-hook` -- Explicit rendering mode + request-time before hook model
-- `10-client-error-overlay` -- Deprecated; runtime overlay slice merged into `11-dev-full-reload-and-browser-overlay`
-- `11-dev-full-reload-and-browser-overlay` -- Authoritative dev overlay + full reload flow
-- `12-optimization-for-melange-pages` -- Melange reachability/entrypoint optimization
+- [`00-cleanup_PLAN.md`](../.workplace/plans/00-cleanup_PLAN.md) -- Remove dead code, deprecated features, legacy APIs
+- [`01-shared-types_PLAN.md`](../.workplace/plans/01-shared-types_PLAN.md) -- Extract shared types into `utopia.types` library
+- [`02-compiler-rsc_PLAN.md`](../.workplace/plans/02-compiler-rsc_PLAN.md) -- Compiler generates RSC dune rules and new artifacts
+- [`03-server-rewrite_PLAN.md`](../.workplace/plans/03-server-rewrite_PLAN.md) -- Server library extraction + DreamRSC rendering
+- [`04-client-components_PLAN.md`](../.workplace/plans/04-client-components_PLAN.md) -- Client component boundary + esbuild pipeline
+- [`05-api-routes_PLAN.md`](../.workplace/plans/05-api-routes_PLAN.md) -- API route scanning, handlers, middleware
+- [`06-markdown-pipeline_PLAN.md`](../.workplace/plans/06-markdown-pipeline_PLAN.md) -- Frontmatter, tables, footnotes, RSC integration
+- [`07-ssg_PLAN.md`](../.workplace/plans/07-ssg_PLAN.md) -- Static site generation
+- [`08-dev-mode_PLAN.md`](../.workplace/plans/08-dev-mode_PLAN.md) -- Live reload, npm integration, server restart
+- [`09-rendering-modes-and-before-hook_PLAN.md`](../.workplace/plans/09-rendering-modes-and-before-hook_PLAN.md) -- Explicit rendering mode + request-time before hook model
+- `10-client-error-overlay` -- Deprecated; runtime overlay slice merged into [`11-dev-full-reload-and-browser-overlay_PLAN.md`](../.workplace/plans/11-dev-full-reload-and-browser-overlay_PLAN.md)
+- [`11-dev-full-reload-and-browser-overlay_PLAN.md`](../.workplace/plans/11-dev-full-reload-and-browser-overlay_PLAN.md) -- Authoritative dev overlay + full reload flow
+- [`12-optimization-for-melange-pages_PLAN.md`](../.workplace/plans/12-optimization-for-melange-pages_PLAN.md) -- Melange reachability/entrypoint optimization
 - `13-not-found-page` -- Explicit not-found page routing model
-- `14-app-directory-unification` -- unify `pages/` + `api/` under `app/` with `page.*`/`route.*`
-- `15-configuration` -- `utopia.ml` configuration module
+- [`14-app-directory-unification_PLAN.md`](../.workplace/plans/14-app-directory-unification_PLAN.md) -- unify `pages/` + `api/` under `app/` with `page.*`/`route.*`
+- [`15-configuration_PLAN.md`](../.workplace/plans/15-configuration_PLAN.md) -- `utopia.ml` configuration module

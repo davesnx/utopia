@@ -19,8 +19,7 @@ type param_value = Utopia_route_match.param_value =
 type markdown_payload = {
   markdown_body : string;
   frontmatter_object : Utopia_markdown.frontmatter_object option;
-  meta_title : string option;
-  meta_description : string option;
+  page_metadata : Utopia_markdown.page_metadata;
 }
 
 type generated_route = {
@@ -91,8 +90,6 @@ module type Generated_routes_server = sig
       source_file : string;
       body : string;
       frontmatter : Utopia_markdown.frontmatter_object option;
-      title : string option;
-      description : string option;
     }
 
     val get_all : unit -> entry list
@@ -199,8 +196,7 @@ end
 val make_markdown_payload :
   markdown_body:string ->
   frontmatter_object:Utopia_markdown.frontmatter_object option ->
-  ?meta_title:string ->
-  ?meta_description:string ->
+  page_metadata:Utopia_markdown.page_metadata ->
   unit ->
   markdown_payload
 

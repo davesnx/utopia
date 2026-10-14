@@ -44,7 +44,7 @@ module Nonempty : sig
   val of_list : 'a list -> 'a t option
 end
 
-type t [@@deriving json]
+type t [@@deriving json, rsc]
 (** An immutable URL route value. *)
 
 val make : pathname:string -> ?query:Query.t -> ?hash:string -> unit -> t
