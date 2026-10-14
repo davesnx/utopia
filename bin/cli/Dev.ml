@@ -357,6 +357,17 @@ let run args =
                in
                match (last_mtime, next_mtime) with
                | Some previous, Some current
+                 when (not (Float.equal previous current))
+                      && not
+                           (Binaries.is_executable
+                              (Artifacts.artifact_path generated_server)) ->
+                   (* Dune writes server_main.exe in place: the file exists
+                      without the execute bit until the linker ends, and
+                      spawning it before then fails with EACCES or ETXTBSY.
+                      Keep the old mtime so the restart still happens. *)
+                   let* () = Lwt_unix.sleep 0.5 in
+                   loop last_mtime
+               | Some previous, Some current
                  when not (Float.equal previous current) -> (
                    Terminal.print_step "Restarting generated dev server";
                    let previous_port = !selected_port in
@@ -412,8 +423,11 @@ let run args =
            in
            loop initial_server_mtime
          in
+         (* Lwt.pick would cancel the RPC loop; cancelling it crashes the CLI
+            with SIGSEGV before [teardown] runs and orphans dune and the
+            server. choose leaves the losers running; the process exits next. *)
          let* code =
-           Lwt.pick
+           Lwt.choose
              [
                server_monitor;
                watch_monitor;

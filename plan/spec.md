@@ -559,7 +559,7 @@ Custom components are provided via:
 5. Start `dune build -w --root <workspace> --no-print-directory .` unless `--no-watch`
 6. Start the generated per-project server executable with `--dev` flag and `UTOPIA_DEV_TOKEN` env var
 7. Connect to dune RPC, subscribe to progress and diagnostics, stream terminal output, and POST build lifecycle events (started/failed/succeeded) to `/_utopia/dev-events` on the generated server
-8. Restart the generated server whenever the built `server_main.exe` mtime changes (SIGTERM -> timeout wait -> SIGKILL if needed). SSE disconnect/reconnect triggers full page reload in the browser.
+8. Restart the generated server whenever the built `server_main.exe` mtime changes and the file is executable (dune links it in place and sets the execute bit last) (SIGTERM -> timeout wait -> SIGKILL if needed). SSE disconnect/reconnect triggers full page reload in the browser.
 9. Handle SIGINT/SIGTERM for clean teardown
 
 Dev mode implements full-page reload on successful rebuilds, in-browser build/runtime diagnostics overlay via SSE (`/_utopia/dev-events`), and runtime error capture from hydration, navigation, and server-action paths. See `plan/11-dev-full-reload-and-browser-overlay.md` for details.
