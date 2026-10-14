@@ -19,21 +19,9 @@ type generated_route = {
   layouts : string list;
   kind : page_kind;
   source_file : string;
-  render : (unit -> React.element) option;
-  metadata : ((string * string) list -> metadata) option;
-  layout_renderers : (React.element -> React.element) list;
-  router_shell : string -> React.element;
-  router_tree : unit -> React.element;
-  router_subtree : string -> React.element option;
-  markdown : markdown_payload option;
+  frontmatter : Utopia_markdown.frontmatter_object option;
   static : bool;
   paths : (unit -> (string * string) list list) option;
-}
-
-and markdown_payload = {
-  markdown_body : string;
-  frontmatter_object : Utopia_markdown.frontmatter_object option;
-  page_metadata : Utopia_markdown.page_metadata;
 }
 
 type generated_api_route = {
@@ -53,78 +41,9 @@ module type Api_middleware = sig
   val middleware : Dream.handler -> Dream.handler
 end
 
-module Generated_route = struct
-  let make ~kind ~route ~matcher ~params ~source_file ~layouts ~render ~metadata
-      ~layout_renderers ~router_shell ~router_tree ~router_subtree
-      ?(markdown = None) ?(static = false) ?(paths = None) () =
-    {
-      route;
-      matcher;
-      params;
-      layouts;
-      kind;
-      source_file;
-      render;
-      metadata;
-      layout_renderers;
-      router_shell;
-      router_tree;
-      router_subtree;
-      markdown;
-      static;
-      paths;
-    }
-
-  let code ~route ~matcher ~params ~source_file ~layouts ~render ~metadata
-      ~layout_renderers ~router_shell ~router_tree ~router_subtree
-      ?(static = false) ?(paths = None) () =
-    make ~kind:Code_page ~route ~matcher ~params ~source_file ~layouts
-      ~render:(Some render) ~metadata ~layout_renderers ~router_shell
-      ~router_tree ~router_subtree ~static ~paths ()
-
-  let markdown ~route ~matcher ~params ~source_file ~layouts ~metadata
-      ~layout_renderers ~router_shell ~router_tree ~router_subtree ~markdown
-      ?(static = false) () =
-    make ~kind:Markdown_page ~route ~matcher ~params ~source_file ~layouts
-      ~render:None ~metadata ~layout_renderers ~router_shell ~router_tree
-      ~router_subtree ~markdown:(Some markdown) ~static ()
-end
-
 module Generated_api_route = struct
   let make ~route ~matcher ~params ~middlewares ~source_file ~handler () =
     { route; matcher; params; middlewares; source_file; handler }
-end
-
-type generated_not_found_registry = {
-  not_found_layouts : string list;
-  not_found_render : unit -> React.element;
-}
-
-module Generated_not_found_registry = struct
-  let make ~layouts ~render () =
-    { not_found_layouts = layouts; not_found_render = render }
-end
-
-type generated_registry = {
-  page_renders : (string * (unit -> React.element)) list;
-  page_metadata : (string * ((string * string) list -> metadata)) list;
-  page_paths : (string * (unit -> (string * string) list list)) list;
-  layout_infos : (string * Utopia_route_builder.layout_info) list;
-  api_handlers : (string * Dream.handler) list;
-  api_middlewares : (string * (Dream.handler -> Dream.handler)) list;
-}
-
-module Generated_registry = struct
-  let make ~page_renders ~page_metadata ~page_paths ~layout_infos ~api_handlers
-      ~api_middlewares () =
-    {
-      page_renders;
-      page_metadata;
-      page_paths;
-      layout_infos;
-      api_handlers;
-      api_middlewares;
-    }
 end
 
 module type Generated_routes_server = sig
@@ -135,7 +54,6 @@ module type Generated_routes_server = sig
       route : string;
       matcher : string;
       source_file : string;
-      body : string;
       frontmatter : Utopia_markdown.frontmatter_object option;
     }
 
@@ -146,17 +64,10 @@ module type Generated_routes_server = sig
     val get_all : unit -> api_route_meta list
   end
 
-  val page_renders : (string * (unit -> React.element)) list
-  val page_metadata : (string * ((string * string) list -> metadata)) list
   val page_paths : (string * (unit -> (string * string) list list)) list
-  val layout_infos : (string * Utopia_route_builder.layout_info) list
   val api_handlers : (string * Dream.handler) list
   val api_middlewares : (string * (Dream.handler -> Dream.handler)) list
-  val not_found_page : generated_not_found_registry option
 end
-
-let make_markdown_payload ~markdown_body ~frontmatter_object ~page_metadata () =
-  { markdown_body; frontmatter_object; page_metadata }
 
 let metadata_og_image_of_markdown (image : Utopia_markdown.og_image) =
   {
@@ -219,97 +130,37 @@ let metadata_of_markdown (markdown : Utopia_markdown.page_metadata) =
 let lookup_generated_registry entries source_file =
   List.assoc_opt source_file entries
 
-let resolve_generated_layout_infos (registry : generated_registry) source_files
-    =
-  source_files
-  |> List.filter_map (lookup_generated_registry registry.layout_infos)
-
-let generated_layout_renderers layouts =
-  List.map
-    (fun (layout : Utopia_route_builder.layout_info) -> layout.render)
-    layouts
-
-let resolve_generated_code_page (registry : generated_registry)
-    (meta : page_route_meta) =
-  let layouts = resolve_generated_layout_infos registry meta.layouts in
-  let metadata =
-    lookup_generated_registry registry.page_metadata meta.source_file
-  in
-  let paths =
-    if meta.has_paths then
-      lookup_generated_registry registry.page_paths meta.source_file
-    else None
-  in
-  match lookup_generated_registry registry.page_renders meta.source_file with
-  | None -> None
-  | Some render ->
-      let router =
-        Utopia_route_builder.build_router ~matcher:meta.matcher
-          ~make_page:render ~layouts
-      in
-      Some
-        (Generated_route.code ~route:meta.route ~matcher:meta.matcher
-           ~params:meta.params ~source_file:meta.source_file
-           ~layouts:meta.layouts ~render ~metadata
-           ~layout_renderers:(generated_layout_renderers layouts)
-           ~router_shell:router.Utopia_route_builder.shell
-           ~router_tree:router.Utopia_route_builder.tree
-           ~router_subtree:router.Utopia_route_builder.subtree
-           ~static:meta.static ~paths ())
-
-let resolve_generated_markdown_page (registry : generated_registry)
-    ~(body : string) ~(frontmatter : Utopia_markdown.frontmatter_object option)
-    (meta : page_route_meta) =
-  let layouts = resolve_generated_layout_infos registry meta.layouts in
-  let metadata =
-    lookup_generated_registry registry.page_metadata meta.source_file
-  in
-  let render () =
-    body |> Utopia_markdown.doc_of_string |> Utopia_markdown.element_of_doc
-  in
-  let router =
-    Utopia_route_builder.build_router ~matcher:meta.matcher ~make_page:render
-      ~layouts
-  in
-  Generated_route.markdown ~route:meta.route ~matcher:meta.matcher
-    ~params:meta.params ~source_file:meta.source_file ~layouts:meta.layouts
-    ~metadata
-    ~layout_renderers:(generated_layout_renderers layouts)
-    ~router_shell:router.Utopia_route_builder.shell
-    ~router_tree:router.Utopia_route_builder.tree
-    ~router_subtree:router.Utopia_route_builder.subtree
-    ~markdown:
-      (make_markdown_payload ~markdown_body:body ~frontmatter_object:frontmatter
-         ~page_metadata:
-           (Utopia_markdown.page_metadata_of_frontmatter frontmatter)
-         ())
-    ~static:meta.static ()
-
-let generated_pages (module Routes : Generated_routes_server)
-    (registry : generated_registry) =
+let generated_pages (module Routes : Generated_routes_server) =
   let markdown_entries = Routes.Markdown.get_all () in
-  let resolve_markdown_entry source_file =
+  let frontmatter_of (meta : page_route_meta) =
     markdown_entries
-    |> List.find_opt (fun (entry : Routes.Markdown.entry) ->
-        String.equal entry.source_file source_file)
+    |> List.find_map (fun (entry : Routes.Markdown.entry) ->
+        if String.equal entry.source_file meta.source_file then
+          entry.frontmatter
+        else None)
   in
   Routes.get_all ()
-  |> List.filter_map (fun (meta : page_route_meta) ->
-      match meta.kind with
-      | Code_page -> resolve_generated_code_page registry meta
-      | Markdown_page ->
-          resolve_markdown_entry meta.source_file
-          |> Option.map (fun (entry : Routes.Markdown.entry) ->
-              resolve_generated_markdown_page registry ~body:entry.body
-                ~frontmatter:entry.frontmatter meta))
+  |> List.map (fun (meta : page_route_meta) ->
+      {
+        route = meta.route;
+        matcher = meta.matcher;
+        params = meta.params;
+        layouts = meta.layouts;
+        kind = meta.kind;
+        source_file = meta.source_file;
+        frontmatter = frontmatter_of meta;
+        static = meta.static;
+        paths =
+          (if meta.has_paths then
+             lookup_generated_registry Routes.page_paths meta.source_file
+           else None);
+      })
 
-let resolve_generated_api (registry : generated_registry)
+let resolve_generated_api (module Routes : Generated_routes_server)
     (metadata : api_route_meta list) =
   metadata
   |> List.filter_map (fun (meta : api_route_meta) ->
-      match
-        lookup_generated_registry registry.api_handlers meta.source_file
-      with
+      match lookup_generated_registry Routes.api_handlers meta.source_file with
       | None -> None
       | Some handler ->
           Some
@@ -318,12 +169,11 @@ let resolve_generated_api (registry : generated_registry)
                ~middlewares:
                  (meta.middlewares
                  |> List.filter_map
-                      (lookup_generated_registry registry.api_middlewares))
+                      (lookup_generated_registry Routes.api_middlewares))
                ~handler ()))
 
-let generated_api_routes (module Routes : Generated_routes_server)
-    (registry : generated_registry) =
-  resolve_generated_api registry (Routes.Api.get_all ())
+let generated_api_routes (module Routes : Generated_routes_server) =
+  resolve_generated_api (module Routes) (Routes.Api.get_all ())
 
 type route_entry = {
   route : string;
@@ -332,21 +182,9 @@ type route_entry = {
   kind : page_kind;
   source_file : string;
   segments : route_segment list;
-  render : (unit -> React.element) option;
-  metadata : ((string * string) list -> metadata) option;
-  layout_renderers : (React.element -> React.element) list;
-  router_shell : (string -> React.element) option;
-  router_tree : (unit -> React.element) option;
-  router_subtree : (string -> React.element option) option;
-  markdown : runtime_markdown option;
+  frontmatter : Utopia_markdown.frontmatter_object option;
   static : bool;
   paths : (unit -> (string * string) list list) option;
-}
-
-and runtime_markdown = {
-  doc : Cmarkit.Doc.t Lazy.t;
-  frontmatter_object : Utopia_markdown.frontmatter_object option;
-  page_metadata : Utopia_markdown.page_metadata;
 }
 
 type api_route_entry = {
@@ -375,17 +213,6 @@ let route_entry_of_generated_route (generated_route : generated_route) =
         (Printf.sprintf "Invalid generated route '%s': %s" generated_route.route
            message)
   | Ok segments ->
-      let markdown =
-        match generated_route.markdown with
-        | None -> None
-        | Some payload ->
-            Some
-              {
-                doc = lazy (Utopia_markdown.doc_of_string payload.markdown_body);
-                frontmatter_object = payload.frontmatter_object;
-                page_metadata = payload.page_metadata;
-              }
-      in
       Ok
         {
           route = generated_route.route;
@@ -394,13 +221,7 @@ let route_entry_of_generated_route (generated_route : generated_route) =
           kind = generated_route.kind;
           source_file = generated_route.source_file;
           segments;
-          render = generated_route.render;
-          metadata = generated_route.metadata;
-          layout_renderers = generated_route.layout_renderers;
-          router_shell = Some generated_route.router_shell;
-          router_tree = Some generated_route.router_tree;
-          router_subtree = Some generated_route.router_subtree;
-          markdown;
+          frontmatter = generated_route.frontmatter;
           static = generated_route.static;
           paths = generated_route.paths;
         }
@@ -461,10 +282,7 @@ let rebuild_markdown_registry (routes : route_entry list) =
           Some
             {
               registry_segments = route.segments;
-              registry_frontmatter =
-                (match route.markdown with
-                | Some markdown -> markdown.frontmatter_object
-                | None -> None);
+              registry_frontmatter = route.frontmatter;
             })
 
 let markdown_frontmatter ~path =
@@ -884,13 +702,7 @@ let run_generated_cli ~(pages : generated_route list)
 
 let run_generated_routes_server_cli (module Routes : Generated_routes_server)
     ~router ~page_metadata ~lookup_server_function () =
-  let registry =
-    Generated_registry.make ~page_renders:Routes.page_renders
-      ~page_metadata:Routes.page_metadata ~page_paths:Routes.page_paths
-      ~layout_infos:Routes.layout_infos ~api_handlers:Routes.api_handlers
-      ~api_middlewares:Routes.api_middlewares ()
-  in
-  let pages = generated_pages (module Routes) registry in
-  let api_routes = generated_api_routes (module Routes) registry in
+  let pages = generated_pages (module Routes) in
+  let api_routes = generated_api_routes (module Routes) in
   run_generated_cli ~pages ~api_routes ~router ~page_metadata
     ~lookup_server_function ()

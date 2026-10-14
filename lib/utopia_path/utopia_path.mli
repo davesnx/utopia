@@ -30,7 +30,6 @@ val generated_dune : project -> file_ref
 val generated_esbuild_config : project -> file_ref
 val generated_esbuild_paths : project -> file_ref
 val generated_routes_source : project -> file_ref
-val generated_routes_client_source : project -> file_ref
 val generated_routes_server_source : project -> file_ref
 val generated_router_manifest_source : project -> file_ref
 val generated_router_pages_source : project -> file_ref

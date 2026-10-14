@@ -188,9 +188,8 @@ An esbuild plugin that runs `extract_client_components` before bundling and prep
 ### Compiler (`utopia.compiler`)
 Scans route sources recursively, preferring canonical `app/` classification (`page.*` and `route.*`) and falling back to legacy `pages/` + `api/` only when `app/` is absent. It parses directory names into route segments, detects conflicts, collects layouts/middleware, validates param accesses for pages, and generates:
 - `_utopia/dune` (dune build rules)
-- `_utopia/Routes.ml` (public compatibility shim)
-- `_utopia/Routes_client.ml` (typed route builders and client-safe route parsing)
-- `_utopia/Routes_server.ml` (native-only raw server registries and not-found wiring)
+- `_utopia/Routes.ml` (typed route builders, client-safe route parsing, native-only route tables)
+- `_utopia/Routes_server.ml` (native-only page paths and API registries)
 - `_utopia/Router_manifest.ml` and `_utopia/Router_pages.ml` (Router Manifest and Router Pages Adapter)
 - `_utopia/client_entry.re` (RSC client shell)
 - `_utopia/esbuild.config.mjs` (esbuild configuration)
@@ -204,16 +203,15 @@ Static project support sources are no longer embedded as source blobs in `bin/co
 An internal library under `lib/dune_sexp/` that exposes a narrow helper interface for constructing dune stanzas as structured `Sexplib0.Sexp` values and serializing them. The compiler uses it for `_utopia/dune` generation.
 
 ### OCaml Codegen Helper (`Ocaml_gen`)
-An internal compiler helper under `bin/compiler/` that wraps `ppxlib.metaquot`, `Ppxlib` AST constructors, and `Pprintast` so generated route modules can be assembled as typed OCaml structure items instead of hand-concatenated source strings. It now owns the full generated route-module surface: `Routes_client` route builders and `of_route`, the `Routes` compatibility shim plus native-only metadata/API helpers, and `Routes_server` registries/not-found wiring.
+An internal compiler helper under `bin/compiler/` that wraps `ppxlib.metaquot`, `Ppxlib` AST constructors, and `Pprintast` so generated route modules can be assembled as typed OCaml structure items instead of hand-concatenated source strings. It now owns the full generated route-module surface: `Routes` route builders and `of_route` plus native-only metadata/API helpers, and `Routes_server` registries.
 
 ### `_utopia/`
 The generated artifacts directory. Contains dune rules, generated route modules/registries, client entry, esbuild config, and server executable wiring -- all produced by the compiler. This directory is created and managed by the build system; users should not edit files here. Projects should include the generated rules with `(include _utopia/dune)` and mark `_utopia` as data-only with `(data_only_dirs _utopia)` so Dune does not parse `_utopia/dune` as a nested standalone project.
 
 Generated files include:
 - `dune` -- build rules (copy, melange.emit, library, esbuild, server exe)
-- `Routes.ml` -- generated public compatibility shim that re-exports `Routes_client` and preserves native-only metadata/API helpers
-- `Routes_client.ml` -- generated typed route tree and client-safe route parsing surface
-- `Routes_server.ml` -- generated native-only raw server registries and not-found wiring
+- `Routes.ml` -- generated typed route tree, client-safe route parsing surface, and native-only metadata/API helpers
+- `Routes_server.ml` -- generated native-only page paths and API registries
 - `Router_manifest.ml`, `Router_pages.ml` -- Router Manifest and Router Pages Adapter; dune rules derive `Router.ml` and `RouterRegistry.ml` from the manifest with `router-gen`
 - `client_entry.re` -- RSC client shell (boots React, calls createFromFetch)
 - `esbuild.config.mjs` -- esbuild configuration with the SRR plugin. The plugin scans the whole melange target, so it finds the client components of libraries (`RouterClientRoot`)
@@ -232,7 +230,7 @@ The compiler injects a small prelude into these mirrored sources so both build p
 A generated Reason file compiled via Melange that serves as the browser-side RSC shell. It imports React, ReactDOM, and ReactServerDOMEsbuild (from `server-reason-react.react-server-dom-esbuild`), hydrates the current document, and passes the standalone `Utopia_call_server.callServer` transport into the browser-side RSC runtime. Included in streamed HTML responses via `bootstrapModules` when the client bundle asset exists.
 
 ### Call Server Runtime (`_utopia/Utopia_call_server.re`)
-A generated runtime support module that owns the browser-side server-action transport used by both the initial client entry and client-side RSC navigation. Keeping `callServer` separate from `Utopia_router` prevents the initial client entry from importing the full router runtime just to invoke server actions.
+A generated runtime support module that owns the browser-side server-action transport used by both the initial client entry and client-side RSC navigation. Keeping `callServer` separate from the router runtime prevents the initial client entry from importing the full router runtime just to invoke server actions.
 
 ### Client Component Extraction (`--extract-client`)
 The compiler subcommand that extracts client-side code from a page source file. For pages containing `[@react.client.component]` modules, the extraction:
@@ -275,13 +273,13 @@ That single generated `_utopia/dune` file defines:
 
 This single-file `_utopia/dune` path exists to give Merlin/ocamllsp real Dune ownership over shared `lib/` source files and page/layout source files whose basenames are valid module names without maintaining a second generated dune file. Dynamic route segments should therefore live in directory names with a `page` file, such as `app/notes/[tag]/page.mlx` or `app/posts/[slug]/page.mlx`, rather than in invalid basenames like `app/notes/[tag].mlx`.
 
-Generated code now depends directly on the shared public `utopia` library for reusable runtime modules (`Utopia`, `Utopia_call_server`, `Utopia_route`, `Utopia_router`, `Utopia_router_link`, `Utopia_router_route`, `Utopia_route_builder`, `Utopia_server`, `Utopia_types`, and `FunctionReferences`). Project-specific route code is emitted as three generated modules inside `_utopia/`: public `Routes` (compatibility shim that preserves the historical API), `Routes_client` (client-safe route API), and native-only `Routes_server` (raw server registries and not-found wiring). The checked-in runtime `server_main.ml` stays generic and boots `Routes_server`.
+Generated code now depends directly on the shared public `utopia` library for reusable runtime modules (`Utopia`, `Utopia_call_server`, `Utopia_route`, `Utopia_router_dream`, `Utopia_server`, `Utopia_types`, and `FunctionReferences`). Project-specific route code is emitted as generated modules inside `_utopia/`: public `Routes` (typed route API plus native-only route tables), native-only `Routes_server` (page paths and API registries), and the router modules `Router_manifest`, `Router_pages`. The checked-in runtime `server_main.ml` stays generic and boots `Routes_server`.
 
 ### `Utopia_assets`
 Static asset resolution, serving, and bootstrap/stylesheet path discovery. Provides file reading, path traversal protection, asset root resolution (supporting both source and generated build directories), content-type detection, and Dream asset serving. Also manages bootstrap module paths, stylesheet paths, and SSG static output helpers. Extracted from `Utopia_server`.
 
 ### `Utopia_rsc`
-React Server Component model normalization. Rewrites React element trees for HTML rendering (stripping client component wrappers via `html_renderable_element`) or RSC model serialization (normalizing client component props for router-aware components via `normalize_model_element`). Also provides `wrap_raw_inner_html_element` used by generated route code. Extracted from `Utopia_server`.
+React element tree rewrite. Provides `wrap_raw_inner_html_element`, which the generated `Router_pages` adapters use around page and layout output. Extracted from `Utopia_server`.
 
 ### `Utopia_html`
 HTML page construction and SEO metadata rendering. Builds full HTML page elements with head (charset, viewport, title, metadata, stylesheets) and body. Renders all SEO-related meta tags: description, keywords, authors, canonical, robots, Open Graph, Twitter Cards, icons, and site verification. Extracted from `Utopia_server`.
@@ -452,11 +450,8 @@ A generated executable at `_utopia/server_main.ml` that wires compiler-generated
 
 The built executable lives at `_build/default/_utopia/server_main.exe` for a root project, or `_build/default/<project-path>/_utopia/server_main.exe` for a nested project. CLI `dev` and `prod` flows launch this executable directly. At runtime, the shared server startup path retries upward from the requested `PORT` when bind fails with `EADDRINUSE`, which covers direct `server_main.exe` launches and races after the CLI's preflight port probe.
 
-### Generated Route Descriptor (to be removed)
-A typed OCaml value emitted by generated route registries for each route. It carries `route`, `matcher`, `params`, `source_file`, `layouts`, `kind`, and the old router helpers (`router_shell`, `router_tree`, `router_subtree`). SSG reads only `route`, `source_file`, `params`, `static` and `paths`. The old router helpers are unused. It goes in the deletion phase (`.workplace/plans/srr-router-migration_PLAN.md`).
-
-### Route Builder (`Utopia_route_builder`) (unused, to be removed)
-A native-only module at `lib/utopia/Utopia_route_builder.ml` that builds the old router tree. Neither page requests nor SSG use it. It goes in the deletion phase.
+### Generated Route Descriptor
+A typed OCaml value (`Utopia_server.generated_route`) that `Utopia_server` builds at start-up from the generated `Routes.get_all` table, the markdown frontmatter table and `page_paths`. It carries `route`, `matcher`, `params`, `layouts`, `kind`, `source_file`, `frontmatter`, `static` and `paths`. SSG, the dev route index and `Utopia_markdown_api.frontmatter` read it. It does no page rendering: the router renders pages.
 
 ### Router Handler (`Utopia_router_dream`)
 A thin Dream handler over `RouterServer` at `lib/utopia/Utopia_router_dream.ml`, trimmed from the SRR demo handler (header names the SRR commit). It builds the router request from the Dream request (`Accept: application/react.component` makes an RSC navigation), runs `RouterServer.Server.run`, and writes the `RouterServer.Adapter.reply` with Utopia's bootstrap modules. It runs inside `Utopia_request_context.with_render_context`, including the streamed body, so loaders and components read the request. An exception becomes an error response with a diagnostic id; the id and the exception go to stderr.
@@ -510,7 +505,7 @@ Per-session random hex token (32 chars) generated by the CLI at dev session star
 Development-only in-browser overlay for dune/compiler build failures. Rendered by `Utopia_dev_overlay.re` into a dedicated DOM root (`#utopia-dev-overlay`) under `document.body`. Build errors are expanded by default; warnings are collapsed in a `<details>` element. The overlay is read-only (no dismiss for build errors). The module is compiled by Melange and bundled by esbuild as a separate entry point, included in `~bootstrapModules` only in dev mode.
 
 ### Runtime Error Overlay (implemented)
-Development-only in-browser overlay slice for browser/runtime failures after page load. Captures errors from: hydration/bootstrap (`client_entry.re`), client navigation (`Utopia_router.re`), server-action encode/fetch/decode (`Utopia_call_server.re`), `window.onerror`, and `window.onunhandledrejection`. All capture points call `window.__utopia_dev_report_error` (a global callback registered by the overlay). Runtime errors are dismissable. The overlay is independent of React (uses raw DOM) so it works when the main app hydration path is broken.
+Development-only in-browser overlay slice for browser/runtime failures after page load. Captures errors from: hydration/bootstrap (`client_entry.re`), server-action encode/fetch/decode (`Utopia_call_server.re`), `window.onerror`, and `window.onunhandledrejection`. The router runtime has no capture point: a failed client navigation shows only when it raises an unhandled error. All capture points call `window.__utopia_dev_report_error` (a global callback registered by the overlay). Runtime errors are dismissable. The overlay is independent of React (uses raw DOM) so it works when the main app hydration path is broken.
 
 ### Utopia_dev_overlay.re (implemented)
 Browser dev runtime module. Self-initializes when loaded as an ES module script in dev mode (checks `window.__UTOPIA_DEV_MODE__`). Owns: EventSource SSE connection, build/runtime error state, overlay DOM rendering, global error handlers, and reconnect/reload logic. Not included in production builds.

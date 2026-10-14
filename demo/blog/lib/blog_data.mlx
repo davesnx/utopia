@@ -165,9 +165,9 @@ let render_element slug =
                 | None -> [])
                 [ children ]
             else
-              <Utopia_router_link to_=(Utopia_route.of_href href) className>
+              <Utopia.Router.Link to_=(Utopia_route.of_href href) className>
                 children
-              </Utopia_router_link>)
+              </Utopia.Router.Link>)
           ~h1:(fun ?className:_ ?id ~children () ->
             React.createElement "h1"
               ([

@@ -3,6 +3,7 @@
   $ touch _utopia/dune
   $ printf "let page = ()\n" > app/page.re
   $ printf "# Hello\n" > app/guide/page.md
+  $ touch _utopia/Routes_client.ml
   $ utopia.compiler > /dev/null
   $ ! test -f _utopia/Utopia.re
   $ ! test -f _utopia/Utopia_route.ml
@@ -16,7 +17,7 @@
   $ test -f _utopia/esbuild.config.mjs
   $ test -f _utopia/paths.mjs
   $ test -f _utopia/client_entry.re
-  $ test -f _utopia/Routes_client.ml
+  $ ! test -f _utopia/Routes_client.ml
   $ test -f _utopia/Routes_server.ml
   $ test -f _utopia/server_main.ml
   $ ! test -f _utopia/Generated_server_registry.ml
@@ -37,7 +38,8 @@
   $ grep -qF '(wrapped false)' _utopia/dune
   $ grep -qF '(modules Routes_server RouterRegistry)' _utopia/dune
   $ grep -qF 'routes_server_' _utopia/dune
-  $ grep -qF '(modules Routes Routes_client' _utopia/dune
+  $ grep -qF '(modules Routes' _utopia/dune
+  $ ! grep -qF 'Routes_client' _utopia/dune
   $ grep -qF '(modules server_main)' _utopia/dune
   $ grep -qF -- '-shared-folder-prefix=../' _utopia/dune
   $ grep -qF -- '-shared-folder-prefix=_utopia/' _utopia/dune
@@ -49,6 +51,6 @@
   $ grep -qF 'target Utopia_route.ml' _utopia/dune
   $ ! grep -qF 'target Utopia_server.ml' _utopia/dune
   $ grep -qF 'target Utopia_types.ml' _utopia/dune
-  $ grep -qF 'target Utopia_router.re' _utopia/dune
-  $ grep -qF 'target Utopia_router_route.re' _utopia/dune
-  $ grep -qF 'target Utopia_router_link.re' _utopia/dune
+  $ ! grep -qF 'target Utopia_router.re' _utopia/dune
+  $ ! grep -qF 'target Utopia_router_route.re' _utopia/dune
+  $ ! grep -qF 'target Utopia_router_link.re' _utopia/dune

@@ -9,9 +9,6 @@
   (Utopia_types.ml as utopia/Utopia_types.ml)
   (Utopia_route.ml as utopia/Utopia_route.ml)
   (Utopia_call_server.re as utopia/Utopia_call_server.re)
-  (Utopia_router.re as utopia/Utopia_router.re)
-  (Utopia_router_link.re as utopia/Utopia_router_link.re)
-  (Utopia_router_route.re as utopia/Utopia_router_route.re)
   (Utopia.re as utopia/Utopia.re)))
 
 (library
@@ -30,10 +27,6 @@
   Utopia_request_context
   Utopia_route
   Utopia_route_match
-  Utopia_router
-  Utopia_router_link
-  Utopia_router_route
-  Utopia_route_builder
   Utopia_router_dream
   Utopia_rsc
   Utopia_runtime

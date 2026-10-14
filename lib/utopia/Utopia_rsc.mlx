@@ -1,42 +1,4 @@
-(** React element tree rewrites: stripping client component wrappers for HTML
-    rendering, and raw innerHTML handling. *)
-
-let rec html_renderable_element (element : React.element) : React.element =
-  match element with
-  | React.Client_component { client; _ } -> html_renderable_element client
-  | React.Fragment children -> React.Fragment (html_renderable_element children)
-  | React.List children ->
-      React.List (List.map html_renderable_element children)
-  | React.Array children ->
-      React.Array (Array.map html_renderable_element children)
-  | React.Provider ({ children; _ } as provider) ->
-      React.Provider
-        { provider with children = html_renderable_element children }
-  | React.Consumer children -> React.Consumer (html_renderable_element children)
-  | React.Upper_case_component (name, render) ->
-      React.Upper_case_component
-        (name, fun () -> html_renderable_element (render ()))
-  | React.Async_component (name, render) ->
-      React.Async_component
-        (name, fun () -> Lwt.map html_renderable_element (render ()))
-  | React.Suspense { key; children; fallback } ->
-      React.Suspense
-        {
-          key;
-          children = html_renderable_element children;
-          fallback = Option.map html_renderable_element fallback;
-        }
-  | React.Lower_case_element { key; tag; attributes; children } ->
-      React.Lower_case_element
-        {
-          key;
-          tag;
-          attributes;
-          children = List.map html_renderable_element children;
-        }
-  | ( React.Empty | React.Text _ | React.Int _ | React.Float _ | React.Static _
-    | React.Writer _ ) as value ->
-      value
+(** React element tree rewrite for raw innerHTML handling. *)
 
 let rec wrap_raw_inner_html_element (node : React.element) : React.element =
   match node with

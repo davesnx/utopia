@@ -16,12 +16,6 @@ type param_value = Utopia_route_match.param_value =
 
 (** {1 Generated route descriptors} *)
 
-type markdown_payload = {
-  markdown_body : string;
-  frontmatter_object : Utopia_markdown.frontmatter_object option;
-  page_metadata : Utopia_markdown.page_metadata;
-}
-
 type generated_route = {
   route : string;
   matcher : string;
@@ -29,13 +23,7 @@ type generated_route = {
   layouts : string list;
   kind : page_kind;
   source_file : string;
-  render : (unit -> React.element) option;
-  metadata : ((string * string) list -> metadata) option;
-  layout_renderers : (React.element -> React.element) list;
-  router_shell : string -> React.element;
-  router_tree : unit -> React.element;
-  router_subtree : string -> React.element option;
-  markdown : markdown_payload option;
+  frontmatter : Utopia_markdown.frontmatter_object option;
   static : bool;
   paths : (unit -> (string * string) list list) option;
 }
@@ -47,20 +35,6 @@ type generated_api_route = {
   middlewares : (Dream.handler -> Dream.handler) list;
   source_file : string;
   handler : Dream.handler;
-}
-
-type generated_not_found_registry = {
-  not_found_layouts : string list;
-  not_found_render : unit -> React.element;
-}
-
-type generated_registry = {
-  page_renders : (string * (unit -> React.element)) list;
-  page_metadata : (string * ((string * string) list -> metadata)) list;
-  page_paths : (string * (unit -> (string * string) list list)) list;
-  layout_infos : (string * Utopia_route_builder.layout_info) list;
-  api_handlers : (string * Dream.handler) list;
-  api_middlewares : (string * (Dream.handler -> Dream.handler)) list;
 }
 
 (** {1 Module types} *)
@@ -81,7 +55,6 @@ module type Generated_routes_server = sig
       route : string;
       matcher : string;
       source_file : string;
-      body : string;
       frontmatter : Utopia_markdown.frontmatter_object option;
     }
 
@@ -92,13 +65,9 @@ module type Generated_routes_server = sig
     val get_all : unit -> api_route_meta list
   end
 
-  val page_renders : (string * (unit -> React.element)) list
-  val page_metadata : (string * ((string * string) list -> metadata)) list
   val page_paths : (string * (unit -> (string * string) list list)) list
-  val layout_infos : (string * Utopia_route_builder.layout_info) list
   val api_handlers : (string * Dream.handler) list
   val api_middlewares : (string * (Dream.handler -> Dream.handler)) list
-  val not_found_page : generated_not_found_registry option
 end
 
 (** {1 Request context} *)
@@ -106,41 +75,6 @@ end
 module Request_context = Utopia_request_context
 
 (** {1 Generated route constructors} *)
-
-module Generated_route : sig
-  val code :
-    route:string ->
-    matcher:string ->
-    params:(string * param_kind) list ->
-    source_file:string ->
-    layouts:string list ->
-    render:(unit -> React.element) ->
-    metadata:((string * string) list -> metadata) option ->
-    layout_renderers:(React.element -> React.element) list ->
-    router_shell:(string -> React.element) ->
-    router_tree:(unit -> React.element) ->
-    router_subtree:(string -> React.element option) ->
-    ?static:bool ->
-    ?paths:(unit -> (string * string) list list) option ->
-    unit ->
-    generated_route
-
-  val markdown :
-    route:string ->
-    matcher:string ->
-    params:(string * param_kind) list ->
-    source_file:string ->
-    layouts:string list ->
-    metadata:((string * string) list -> metadata) option ->
-    layout_renderers:(React.element -> React.element) list ->
-    router_shell:(string -> React.element) ->
-    router_tree:(unit -> React.element) ->
-    router_subtree:(string -> React.element option) ->
-    markdown:markdown_payload ->
-    ?static:bool ->
-    unit ->
-    generated_route
-end
 
 module Generated_api_route : sig
   val make :
@@ -154,38 +88,11 @@ module Generated_api_route : sig
     generated_api_route
 end
 
-module Generated_not_found_registry : sig
-  val make :
-    layouts:string list ->
-    render:(unit -> React.element) ->
-    unit ->
-    generated_not_found_registry
-end
-
-module Generated_registry : sig
-  val make :
-    page_renders:(string * (unit -> React.element)) list ->
-    page_metadata:(string * ((string * string) list -> metadata)) list ->
-    page_paths:(string * (unit -> (string * string) list list)) list ->
-    layout_infos:(string * Utopia_route_builder.layout_info) list ->
-    api_handlers:(string * Dream.handler) list ->
-    api_middlewares:(string * (Dream.handler -> Dream.handler)) list ->
-    unit ->
-    generated_registry
-end
-
-(** {1 Markdown payload} *)
+(** {1 Markdown metadata} *)
 
 val metadata_of_markdown : Utopia_markdown.page_metadata -> metadata
 (** Convert markdown frontmatter metadata to a Page metadata value. Used by the
     generated [Router_pages] module. *)
-
-val make_markdown_payload :
-  markdown_body:string ->
-  frontmatter_object:Utopia_markdown.frontmatter_object option ->
-  page_metadata:Utopia_markdown.page_metadata ->
-  unit ->
-  markdown_payload
 
 (** {1 Markdown frontmatter} *)
 

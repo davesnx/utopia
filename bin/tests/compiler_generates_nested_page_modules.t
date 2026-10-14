@@ -9,4 +9,4 @@
   $ grep -qF 'target Pages__About__Boo__Page.re' _utopia/dune
   $ grep -qF 'target Pages__Layout.re' _utopia/dune
   $ grep -qF '(library (name pages_' _utopia/dune
-  $ grep -qF '(modules Routes Routes_client)' _utopia/dune
+  $ grep -qF '(modules Routes)' _utopia/dune

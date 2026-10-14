@@ -7,8 +7,6 @@ let native_subdir_name = "native"
 let melange_target_name = "target"
 let shared_lib_directory = Fpath.to_string Utopia_path.shared_lib_directory_name
 let generated_routes_module = "Routes"
-let generated_routes_client_source = "Routes_client.ml"
-let generated_routes_client_module = "Routes_client"
 let generated_routes_server_module = "Routes_server"
 let generated_router_manifest_module = "Router_manifest"
 let generated_router_module = "Router"
@@ -25,7 +23,7 @@ let melange_libraries =
        library and the generated routes library are server-only — they
        transitively pull in dream, unix, lwt, cmarkit, etc. The
        utopia.client sub-library exposes only the melange-safe modules
-       (Utopia_route, Utopia_router, Utopia_call_server, etc.). *)
+       (Utopia_route, Utopia_call_server, etc.). *)
     "reason-react";
     "server-reason-react.react-server-dom-esbuild";
     "melange-webapi";
@@ -463,13 +461,7 @@ let generate ?(dev_mode = false) ~source_root ~api_root
      melange_libraries. *)
   let utopia_client_modules =
     [
-      "Utopia_types.ml";
-      "Utopia_route.ml";
-      "Utopia_call_server.re";
-      "Utopia_router.re";
-      "Utopia_router_link.re";
-      "Utopia_router_route.re";
-      "Utopia.re";
+      "Utopia_types.ml"; "Utopia_route.ml"; "Utopia_call_server.re"; "Utopia.re";
     ]
   in
   let utopia_client_copy_rules =
@@ -482,20 +474,13 @@ let generate ?(dev_mode = false) ~source_root ~api_root
   let utopia_client_module_names =
     utopia_client_modules |> List.map (fun f -> f |> Filename.remove_extension)
   in
-  (* Routes.ml and Routes_client.ml are owned by melange.emit (client side).
-     For the native routes support library we copy them into the native/
-     subdirectory so dune sees distinct source files in distinct directories. *)
+  (* Routes.ml is owned by melange.emit (client side). For the native routes
+     support library we copy it into the native/ subdirectory so dune sees
+     distinct source files in distinct directories. *)
   let native_routes_copy_rule =
     rule
       ~target:(generated_routes_module ^ ".ml")
       ~deps:[ atom ("../" ^ generated_routes_module ^ ".ml") ]
-      ~action:(run "cp" [ "%{deps}"; "%{target}" ])
-      ()
-  in
-  let native_routes_client_copy_rule =
-    rule
-      ~target:(generated_routes_client_module ^ ".ml")
-      ~deps:[ atom ("../" ^ generated_routes_client_source) ]
       ~action:(run "cp" [ "%{deps}"; "%{target}" ])
       ()
   in
@@ -517,9 +502,7 @@ let generate ?(dev_mode = false) ~source_root ~api_root
       [
         field_atom "name" generated_utopia_library_name;
         field_atom "wrapped" "false";
-        field_atoms "modules"
-          (generated_routes_module :: generated_routes_client_module
-         :: route_schema_modules);
+        field_atoms "modules" (generated_routes_module :: route_schema_modules);
         field_atoms "libraries" [ "utopia" ];
       ]
   in
@@ -668,7 +651,6 @@ let generate ?(dev_mode = false) ~source_root ~api_root
       @ utopia_client_module_names
       @ [
           generated_routes_module;
-          generated_routes_client_module;
           generated_router_module;
           Utopia_runtime.client_entry_melange_module_name;
         ]
@@ -817,7 +799,7 @@ let generate ?(dev_mode = false) ~source_root ~api_root
              native_route_schema_copy_rules;
              native_shared_lib_namespace_rule;
              native_app_local_namespace_rule;
-             [ native_routes_copy_rule; native_routes_client_copy_rule ]
+             [ native_routes_copy_rule ]
              @ native_router_copy_rules
              @ [ generated_utopia_library_rule; native_library_rule ]
              @ native_api_library_rules;

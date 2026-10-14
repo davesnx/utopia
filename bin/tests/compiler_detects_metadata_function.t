@@ -16,4 +16,5 @@
   $ grep -qF 'source_file = "app/page.re"' _utopia/Routes.ml
   $ grep -qF 'module_name = "Pages__Page"' _utopia/Routes.ml
   $ grep -qF 'has_metadata = true;' _utopia/Routes.ml
-  $ grep -qF '("app/page.re", Pages__Page.metadata)' _utopia/Routes_server.ml
+  $ grep -qF '("Page", Pages__Page.metadata)' _utopia/Router_pages.ml
+  $ ! grep -qF 'Pages__About__Page.metadata' _utopia/Router_pages.ml

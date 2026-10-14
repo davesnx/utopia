@@ -26,7 +26,7 @@ RouterRegistry.ml (router-gen)     ▼
 |------|-------|------|
 | `bin/compiler/Routes.ml` | Compiler | Filesystem scanning, route signature parsing |
 | `bin/compiler/Generated_router.ml` | Compiler | Writes `Router_manifest.ml` and `Router_pages.ml` |
-| `bin/compiler/Generated_routes.ml` | Compiler | Writes `Routes.ml`, `Routes_client.ml` (typed route builders), `Routes_server.ml` |
+| `bin/compiler/Generated_routes.ml` | Compiler | Writes `Routes.ml` (typed route builders and route tables), `Routes_server.ml` |
 | `lib/utopia/Utopia_server.mlx` | Server | Request dispatch, API routes, server functions, document function |
 | `lib/utopia/Utopia_router_dream.ml` | Server | Thin Dream handler over `RouterServer` |
 | `lib/utopia/Utopia_request_context.ml` | Server | Request and cookie access for loaders, components and server functions |
@@ -35,7 +35,7 @@ RouterRegistry.ml (router-gen)     ▼
 | `lib/utopia/Utopia.re` | Shared | Public API: `useRouter`, `Router.Link`, `Route`, `Metadata` |
 | `lib/utopia/esbuild.config.mjs` | Client build | Bundles the client entry and the client components of libraries |
 
-`Utopia_router.re`, `Utopia_router_route.re`, `Utopia_router_link.re`, `Utopia_route_builder.mlx` and the `route_entry` code of `Utopia_server.mlx` are the old router. No request path and no export uses them. Generated `Routes_server` still references them through the page descriptors. They go in the deletion phase.
+The router is the only page router. Utopia matches no page request and renders no page tree itself.
 
 ## Route Discovery and Code Generation
 
@@ -63,9 +63,9 @@ Dune rules run `server-reason-react.router-gen` on the manifest:
 
 Adapters between app files and the manifest. The router calls an adapter with every path param and loader result as labelled arguments. User pages do not take them, so the adapter forwards only `~before` (and `~children` for layouts). It also holds `page_metadata`: Page metadata by route id, for the document function. See "Router Pages Adapter" in `plan/primitives.md`.
 
-### Generated `Routes.ml`, `Routes_client.ml`, `Routes_server.ml`
+### Generated `Routes.ml`, `Routes_server.ml`
 
-`Routes_client` keeps the typed route builders (`Routes.About.route`, `Routes.of_route`). They build `Utopia.Route.t` values. `Routes_server` and the page and layout registries are used by SSG (to list the static pages and their `paths`), API routes and the dev route index. Page requests do not use them.
+`Routes.ml` holds the typed route builders (`Routes.About.route`, `Routes.of_route`), which build `Utopia.Route.t` values, and the native-only route tables: the page table (`get_all`, which the CLI manifest also reads), markdown frontmatter and API routes. `Routes_server.ml` adds `page_paths`, `api_handlers` and `api_middlewares`. SSG (the static pages and their `paths`), API routes, the dev route index and `Utopia_markdown_api.frontmatter` use these tables. Page requests do not use them.
 
 ## Server-Side Request Handling
 

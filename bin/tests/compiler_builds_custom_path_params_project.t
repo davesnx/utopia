@@ -29,11 +29,11 @@
   > end
   > EOF
   $ utopia.compiler > /dev/null
-  $ grep -qF 'module Route_params = Route_schema__Users__Id.Params' _utopia/Routes_client.ml
-  $ grep -qF 'let make ~params =' _utopia/Routes_client.ml
-  $ grep -qF 'Users_id_page of {' _utopia/Routes_client.ml
-  $ grep -qF 'params: Users.Param_id.Route_params.t' _utopia/Routes_client.ml
-  $ grep -qF 'Users.Param_id.Route_params.decode' _utopia/Routes_client.ml
+  $ grep -qF 'module Route_params = Route_schema__Users__Id.Params' _utopia/Routes.ml
+  $ grep -qF 'let make ~params =' _utopia/Routes.ml
+  $ grep -qF 'Users_id_page of {' _utopia/Routes.ml
+  $ grep -qF 'params: Users.Param_id.Route_params.t' _utopia/Routes.ml
+  $ grep -qF 'Users.Param_id.Route_params.decode' _utopia/Routes.ml
   $ export UTOPIA_ROOT="$(dirname "$OPAM_SWITCH_PREFIX")"
   $ export OCAMLPATH="$UTOPIA_ROOT/_build/install/default/lib"
   $ dune build --root . @melange _utopia/server_main.exe > /dev/null

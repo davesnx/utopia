@@ -48,14 +48,10 @@ alongside the current runtime/router support modules:
   Pages__Page
   Router
   Routes
-  Routes_client
   Utopia
   Utopia_call_server
   Utopia_dev_client
   Utopia_route
-  Utopia_router
-  Utopia_router_link
-  Utopia_router_route
   Utopia_types
   client_entry_melange
 

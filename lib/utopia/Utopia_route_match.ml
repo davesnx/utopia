@@ -86,21 +86,6 @@ let render_matcher_segment = function
   | Param (name, Catch_all) -> "*" ^ name
   | Param (name, Optional_catch_all) -> "**" ^ name
 
-let route_definition_of_segments segments =
-  match List.map render_matcher_segment segments with
-  | [] -> "/"
-  | parts -> "/" ^ String.concat "/" parts
-
-let common_prefix_length left right =
-  let rec loop count left right =
-    match (left, right) with
-    | left_head :: left_tail, right_head :: right_tail
-      when left_head = right_head ->
-        loop (count + 1) left_tail right_tail
-    | _ -> count
-  in
-  loop 0 left right
-
 let rec match_segments route_segments path_segments params =
   match (route_segments, path_segments) with
   | [], [] -> Some (List.rev params)

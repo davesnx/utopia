@@ -22,8 +22,8 @@ The not-found module should appear in the native library:
 The not-found page should NOT appear as an app-local alias:
   $ ! grep -qF 'module Not_found = Pages__Not_found' _utopia/dune
 
-Routes_server should wire the not-found render function, and server_main should use Routes_server:
-  $ grep -qF 'let not_found_page =' _utopia/Routes_server.ml
-  $ grep -qF 'Generated_not_found_registry.make' _utopia/Routes_server.ml
-  $ grep -qF 'Pages__Not_found.make' _utopia/Routes_server.ml
+Router_pages should wire the not-found page, the manifest should name it, and server_main should use Routes_server:
+  $ sed -n '/^module Not_found/,/^end/p' _utopia/Router_pages.ml | grep -qF 'Pages__Not_found.make'
+  $ grep -qF 'notFound:Router_pages.Not_found' _utopia/Router_manifest.ml
+  $ ! grep -qF 'not_found_page' _utopia/Routes_server.ml
   $ grep -qF 'Routes_server' _utopia/server_main.ml

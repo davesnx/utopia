@@ -36,12 +36,6 @@ val path_segments : string -> string list
 val render_matcher_segment : route_segment -> string
 (** Render a segment back to its matcher string representation. *)
 
-val route_definition_of_segments : route_segment list -> string
-(** Render a segment list as a route definition string (e.g. ["/:id/posts"]). *)
-
-val common_prefix_length : 'a list -> 'a list -> int
-(** Count the number of equal leading elements in two lists. *)
-
 val match_segments :
   route_segment list ->
   string list ->

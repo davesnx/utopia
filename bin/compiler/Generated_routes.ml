@@ -168,7 +168,6 @@ let markdown_meta_expr (entry : Routes.route_entry) =
       ("route", string entry.route);
       ("matcher", string entry.matcher);
       ("source_file", string entry.source_file);
-      ("body", string (Option.value entry.markdown_body ~default:""));
       ( "frontmatter",
         expr_of_option expr_of_frontmatter_object entry.markdown_frontmatter );
     ]
@@ -237,7 +236,6 @@ let markdown_metadata_loader_item route_entries =
         ("route", core_type "string");
         ("matcher", core_type "string");
         ("source_file", core_type "string");
-        ("body", core_type "string");
         ( "frontmatter",
           option_type (core_type "Utopia_markdown.frontmatter_object") );
       ]
@@ -250,52 +248,6 @@ let markdown_metadata_loader_item route_entries =
   in
   module_ ~attrs:[ native_platform_attr ] "Markdown" [ entry_type; get_all ]
 
-let page_render_expr (entry : Routes.route_entry) =
-  match entry.kind with
-  | Markdown_page -> None
-  | Code_page ->
-      let module_name =
-        Names.compiled_page_module_name_of_source entry.source_file
-      in
-      let make_call =
-        if entry.static then
-          call (module_name ^ ".make")
-            [ (Nolabel, call (module_name ^ ".makeProps") [ (Nolabel, unit) ]) ]
-        else
-          call (module_name ^ ".make")
-            [
-              ( Nolabel,
-                call
-                  (module_name ^ ".makeProps")
-                  [ (Labelled "before", evar "before_data"); (Nolabel, unit) ]
-              );
-            ]
-      in
-      let wrapped =
-        call "Utopia_rsc.wrap_raw_inner_html_element" [ (Nolabel, make_call) ]
-      in
-      let body =
-        if entry.static then wrapped
-        else
-          let_in (pvar "before_data")
-            (call (module_name ^ ".before")
-               [
-                 ( Nolabel,
-                   call "Utopia_request_context.get_request" [ (Nolabel, unit) ]
-                 );
-               ])
-            wrapped
-      in
-      Some (tuple [ string entry.source_file; fun0 body ])
-
-let page_metadata_expr (entry : Routes.route_entry) =
-  if not entry.has_metadata then None
-  else
-    let module_name =
-      Names.compiled_page_module_name_of_source entry.source_file
-    in
-    Some (tuple [ string entry.source_file; evar (module_name ^ ".metadata") ])
-
 let page_paths_expr (entry : Routes.route_entry) =
   if not entry.has_paths then None
   else
@@ -303,34 +255,6 @@ let page_paths_expr (entry : Routes.route_entry) =
       Names.compiled_page_module_name_of_source entry.source_file
     in
     Some (tuple [ string entry.source_file; evar (module_name ^ ".paths") ])
-
-let layout_info_expr source_file =
-  let module_name = Names.compiled_page_module_name_of_source source_file in
-  let path = Routes.layout_route_path source_file in
-  tuple
-    [
-      string source_file;
-      record
-        [
-          ("Utopia_route_builder.path", string path);
-          ( "render",
-            fun1 "children"
-              (call "Utopia_rsc.wrap_raw_inner_html_element"
-                 [
-                   ( Nolabel,
-                     call (module_name ^ ".make")
-                       [
-                         ( Nolabel,
-                           call
-                             (module_name ^ ".makeProps")
-                             [
-                               (Labelled "children", evar "children");
-                               (Nolabel, unit);
-                             ] );
-                       ] );
-                 ]) );
-        ];
-    ]
 
 let api_handler_expr (entry : Routes.api_route_entry) =
   tuple [ string entry.source_file; evar (entry.module_name ^ ".handler") ]
@@ -343,12 +267,6 @@ let api_middleware_expr source_file =
     ]
 
 let server_registry_items route_entries api_entries =
-  let layout_infos =
-    route_entries
-    |> List.concat_map (fun (entry : Routes.route_entry) -> entry.layouts)
-    |> List.sort_uniq String.compare
-    |> List.map layout_info_expr
-  in
   let api_middlewares =
     api_entries
     |> List.concat_map (fun (entry : Routes.api_route_entry) ->
@@ -357,58 +275,16 @@ let server_registry_items route_entries api_entries =
     |> List.map api_middleware_expr
   in
   [
-    let_value "page_renders"
-      (list (route_entries |> List.filter_map page_render_expr));
-    let_value "page_metadata"
-      (list (route_entries |> List.filter_map page_metadata_expr));
     let_value "page_paths"
       (list (route_entries |> List.filter_map page_paths_expr));
-    let_value "layout_infos" (list layout_infos);
     let_value "api_handlers" (list (List.map api_handler_expr api_entries));
     let_value "api_middlewares" (list api_middlewares);
   ]
 
-let not_found_page_item ~not_found_file ~not_found_layouts =
-  match not_found_file with
-  | None -> let_value "not_found_page" none
-  | Some source_file ->
-      let module_name = Names.compiled_page_module_name_of_source source_file in
-      let render =
-        fun0
-          (call "Utopia_rsc.wrap_raw_inner_html_element"
-             [
-               ( Nolabel,
-                 call (module_name ^ ".make")
-                   [
-                     ( Nolabel,
-                       call (module_name ^ ".makeProps") [ (Nolabel, unit) ] );
-                   ] );
-             ])
-      in
-      let_value "not_found_page"
-        (some
-           (call "Utopia_server.Generated_not_found_registry.make"
-              [
-                (Labelled "layouts", expr_of_string_list not_found_layouts);
-                (Labelled "render", render);
-                (Nolabel, unit);
-              ]))
-
-let generate_shim route_entries api_entries =
-  structure_to_string
-    [
-      include_module "Routes_client";
-      page_metadata_loader_item route_entries;
-      markdown_metadata_loader_item route_entries;
-      api_module_item api_entries;
-    ]
-
-let generate_server route_entries api_entries ~not_found_file ~not_found_layouts
-    =
+let generate_server route_entries api_entries =
   structure_to_string
     ([ include_module "Routes" ]
-    @ server_registry_items route_entries api_entries
-    @ [ not_found_page_item ~not_found_file ~not_found_layouts ])
+    @ server_registry_items route_entries api_entries)
 
 let list_concat_expr values =
   match values with
@@ -834,7 +710,16 @@ let current_module_item (route_entries : Routes.route_entry list) =
     let_function "of_route" [ pvar "route" ] body;
   ]
 
-let generate_client route_entries =
+let generate_routes route_entries api_entries =
   structure_to_string
-    (client_tree_structure (build_tree route_entries)
-    @ current_module_item route_entries)
+    [
+      (* An include, as the builders were a separate module before: a route
+          folder named [markdown] or [api] keeps being shadowed by the native
+          modules below, not rejected as a duplicate definition. *)
+      include_structure
+        (client_tree_structure (build_tree route_entries)
+        @ current_module_item route_entries);
+      page_metadata_loader_item route_entries;
+      markdown_metadata_loader_item route_entries;
+      api_module_item api_entries;
+    ]

@@ -431,13 +431,6 @@ let app_route_entries_of_files files =
     ~route_path_of_file:(fun file -> relative_directory file)
     page_and_layout_files
 
-let not_found_layouts_of_app_files files =
-  let layout_by_dir, _errors =
-    collect_layouts ~source_root:app_directory files
-  in
-  ancestor_directories ""
-  |> List.filter_map (fun segment -> Hashtbl.find_opt layout_by_dir segment)
-
 let attach_markdown_payloads (entries : route_entry list) =
   let attach_entry (entry : route_entry) =
     match entry.kind with
@@ -655,6 +648,3 @@ let directory_segments source_file =
       match parse_param_segment segment with
       | Ok parsed -> parsed
       | Error message -> invalid_arg message)
-
-let layout_route_path source_file =
-  directory_segments source_file |> matcher_of_segments |> pp_route

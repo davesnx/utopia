@@ -93,6 +93,9 @@ let let_function_params ?result_type name params body =
 let include_module module_name =
   [%stri include [%m Mod.ident (lid module_name)]]
 
+let include_structure structure =
+  Str.include_ (Incl.mk (Mod.structure structure))
+
 let module_alias name target =
   Str.module_ (Mb.mk (txt (Some name)) (Mod.ident (lid target)))
 

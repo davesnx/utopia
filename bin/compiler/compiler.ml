@@ -5,7 +5,6 @@ let generated_files project =
     Utopia_path.generated_dune project;
     Utopia_path.generated_esbuild_paths project;
     Utopia_path.generated_routes_source project;
-    Utopia_path.generated_routes_client_source project;
     Utopia_path.generated_routes_server_source project;
     Utopia_path.generated_router_manifest_source project;
     Utopia_path.generated_router_pages_source project;
@@ -22,7 +21,7 @@ let clear_generated_files project =
   let generated_dir =
     Utopia_path.project_generated_directory project |> Utopia_path.to_string
   in
-  [ "Utopia.re"; "Utopia_routes.ml" ]
+  [ "Utopia.re"; "Utopia_routes.ml"; "Routes_client.ml" ]
   |> List.iter (fun relative ->
       Filename.concat generated_dir relative |> Filesystem.remove_file_if_exists)
 
@@ -216,20 +215,11 @@ let run ~build_mode =
     |> String.concat "\n\n"
   in
   let esbuild_paths = Esbuild.generate_paths ~build_mode () in
-  let generated_routes_client =
-    Generated_routes.generate_client route_entries
-  in
   let generated_routes =
-    Generated_routes.generate_shim route_entries api_entries
-  in
-  let not_found_layouts =
-    match not_found_file with
-    | Some _ -> Routes.not_found_layouts_of_app_files page_files
-    | None -> []
+    Generated_routes.generate_routes route_entries api_entries
   in
   let generated_routes_server =
-    Generated_routes.generate_server route_entries api_entries ~not_found_file
-      ~not_found_layouts
+    Generated_routes.generate_server route_entries api_entries
   in
   let generated_router_manifest =
     Generated_router.generate_manifest route_entries
@@ -247,9 +237,6 @@ let run ~build_mode =
   Filesystem.write_to_file
     (file_ref_path (Utopia_path.generated_routes_source project))
     generated_routes;
-  Filesystem.write_to_file
-    (file_ref_path (Utopia_path.generated_routes_client_source project))
-    generated_routes_client;
   Filesystem.write_to_file
     (file_ref_path (Utopia_path.generated_routes_server_source project))
     generated_routes_server;

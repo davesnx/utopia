@@ -53,13 +53,13 @@
   > };
   > EOF
   $ utopia.compiler > /dev/null
-  $ grep -qF 'module Route_query = Route_schema__Search.Query' _utopia/Routes_client.ml
-  $ grep -qF 'module Route_hash = Route_schema__Search.Hash' _utopia/Routes_client.ml
-  $ grep -qF 'let make ?query =' _utopia/Routes_client.ml
-  $ grep -qF 'fun ?hash ->' _utopia/Routes_client.ml
-  $ grep -qF 'let route = make ()' _utopia/Routes_client.ml
-  $ grep -qF 'let of_route route =' _utopia/Routes_client.ml
-  $ grep -qF 'Search_page of' _utopia/Routes_client.ml
+  $ grep -qF 'module Route_query = Route_schema__Search.Query' _utopia/Routes.ml
+  $ grep -qF 'module Route_hash = Route_schema__Search.Hash' _utopia/Routes.ml
+  $ grep -qF 'let make ?query =' _utopia/Routes.ml
+  $ grep -qF 'fun ?hash ->' _utopia/Routes.ml
+  $ grep -qF 'let route = make ()' _utopia/Routes.ml
+  $ grep -qF 'let of_route route =' _utopia/Routes.ml
+  $ grep -qF 'Search_page of' _utopia/Routes.ml
   $ export UTOPIA_ROOT="$(dirname "$OPAM_SWITCH_PREFIX")"
   $ export OCAMLPATH="$UTOPIA_ROOT/_build/install/default/lib"
   $ dune build --root . @melange _utopia/server_main.exe > /dev/null

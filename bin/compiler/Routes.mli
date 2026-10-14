@@ -98,9 +98,6 @@ val app_route_entries_of_files : string list -> route_entry list * string list
 (** Parse page files into route entries. Returns entries and any parse errors.
 *)
 
-val not_found_layouts_of_app_files : string list -> string list
-(** Determine the layout chain for the not-found page. *)
-
 val attach_markdown_payloads :
   route_entry list -> route_entry list * string list
 (** Read and attach markdown body/frontmatter to markdown route entries. Returns
@@ -129,6 +126,3 @@ val directory_segments : string -> route_segment list
     [app/notes/[id]/layout.mlx] gives [Static "notes"; Param ("id", Single)]).
     Raises [Invalid_argument] on an unparsable segment: use it on files that
     already passed route parsing. *)
-
-val layout_route_path : string -> string
-(** Compute the route path prefix that a layout file applies to. *)

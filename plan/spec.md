@@ -61,7 +61,6 @@ my-project/
     server_main.ml       # Generated per-project server executable wiring
     native/              # Native-only generated support and mirrored sources
       FunctionReferences.re
-      Utopia_route_builder.ml
 ```
 
 ## Configuration (`utopia.ml`) (not implemented)
@@ -429,7 +428,7 @@ Client JS -> POST /about (with action ID + args)
 
 The generated pages library now also exposes a public `Utopia.useRouter()` hook, an opaque `Utopia.Route.t`, a generated `Utopia.Routes` module tree with `type t` plus `of_route`, and a `Utopia.Router.Link` client link component for user code. `Utopia.useRouter()` returns the current request path and the raw `Utopia.Route.t`; typed route inspection happens explicitly through `Utopia.Routes.of_route router.route`. `Utopia.useRouter()` and `Utopia.Router.Link` are thin wrappers over the router runtime (`RouterReact.useNavigation`, `RouterReact.useLocation`, `RouterReact.link`). Plain anchors with the class `js-route-link` no longer navigate on the client; use `Utopia.Router.Link`.
 
-The generated runtime surface is now split between a real shared library and project-specific generated routes. The shared public `utopia` library owns the reusable runtime modules (`Utopia`, `Utopia_call_server`, `Utopia_route`, `Utopia_router_dream`, `Utopia_server`, `Utopia_types`, and `FunctionReferences`, plus the old router modules that only SSG still uses), while generated projects only emit `_utopia/Routes.ml` plus their page/lib mirrors and runtime entry files.
+The generated runtime surface is now split between a real shared library and project-specific generated routes. The shared public `utopia` library owns the reusable runtime modules (`Utopia`, `Utopia_call_server`, `Utopia_route`, `Utopia_router_dream`, `Utopia_server`, `Utopia_types`, and `FunctionReferences`), while generated projects only emit `_utopia/Routes.ml` plus their page/lib mirrors and runtime entry files.
 
 ### SSR (partial)
 
@@ -855,7 +854,7 @@ The generated `_utopia/dune` file contains:
 2. Root copy rules for shared `lib/` mirrors under `Utopia_lib__*` plus wrapped `Lib__*` modules
 3. A generated `Lib.re` alias file that re-exports shared modules by their original names
 4. Copy rules for optional route-schema modules
-5. A root `melange.emit` stanza that compiles the mirrored user modules plus generated runtime support (`Utopia.re`, `Utopia_call_server.re`, `Utopia_router.re`, `client_entry_melange.re`, etc.)
+5. A root `melange.emit` stanza that compiles the mirrored user modules plus generated runtime support (`Utopia.re`, `Utopia_call_server.re`, `client_entry_melange.re`, etc.)
 6. Markdown build rules that turn `app/**/page.md` into `.html` via `utopia.markdown`
 7. A `subdir native` block containing native mirrors and private project-scoped pages/API libraries
 8. An `esbuild` alias rule that runs `node _utopia/esbuild.config.mjs` from the project root

@@ -50,6 +50,7 @@ val let_function_params :
   structure_item
 
 val include_module : string -> structure_item
+val include_structure : structure -> structure_item
 val module_alias : string -> string -> structure_item
 val type_record : string -> (string * core_type) list -> structure_item
 
