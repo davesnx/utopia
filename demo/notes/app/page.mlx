@@ -35,6 +35,8 @@ let[@react.component] make ~before:_ () =
                    <Utopia.Router.Link
                      key=summary.slug
                      to_=summary.route
+                     title=summary.name
+                     ariaLabel=("Open " ^ summary.name)
                      className="block border-b border-[#e4e2db] py-4 text-left \
                                 hover:bg-[#f1f0ec]">
                      <span

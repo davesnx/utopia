@@ -3,6 +3,8 @@ module List_item = struct
     <li className="text-slate-500 hover:text-slate-700 transition-colors">
       <Utopia.Router.Link
         to_
+        ariaLabel=children
+        title=children
         className="inline-block w-full text-[10px] font-bold p-0 m-0 text-right">
         (React.string children)
       </Utopia.Router.Link>

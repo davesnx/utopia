@@ -1,0 +1,12 @@
+let[@react.component] make () =
+  <main className="px-6 py-10 sm:px-8">
+    <h1 className="text-[30px] font-semibold tracking-[-0.03em]">
+      (React.string "Page not found")
+    </h1>
+    <p className="mt-3 text-[15px] text-[#5d5c57]">
+      (React.string "The page you asked for does not exist.")
+    </p>
+    <Utopia.Router.Link to_=Routes.Posts.route>
+      (React.string "Back to posts")
+    </Utopia.Router.Link>
+  </main>
